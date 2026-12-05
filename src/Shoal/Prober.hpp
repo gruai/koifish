@@ -40,7 +40,7 @@ struct TOPK_heap {
     std::priority_queue<int> heap;
     std::vector<int> _picks;
 
-    virtual int Select(int nPick, SORT_BY sort = SORT_BY::NO_SORT, int flag = 0x0);
+    virtual int SelectBy(int nPick, SORT_BY sort = SORT_BY::NO_SORT, int flag = 0x0);
     virtual float ValueAt(int k) {
         assert(0);
         return 0.0;

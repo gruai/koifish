@@ -249,14 +249,14 @@ __global__ void CU_FQUANT_128_(const TASKA_quant<Typ> taska, const Typ* baseW, T
 floatX* GTensor::GetDataX(int flag, const string& sX) {
     if (data == nullptr)
         return nullptr;
-    hOptimizer hOPT = hFish->GetOptimizer();
+    hOptimizer hOPT = hFish_->GetOptimizer();
     hLearnSKDU hAR_ = hOPT->hAR_quant;
     size_t dT4B = CU_T4B_SMALL, smemPB = 1024 * sizeof(float);
     size_t nEle = size();
     floatX* wX  = ToX(gBUFF->tmpTernary);  //(floatX*)(data);
     int nRow = ne[0], nCol = ne[1];
-    if (hRef != nullptr) {
-        nRow = hRef->ne[0], nCol = hRef->ne[1];
+    if (hRef_ != nullptr) {
+        nRow = hRef_->ne[0], nCol = hRef_->ne[1];
         DEBUG_HERE;
     }
 
@@ -265,14 +265,14 @@ floatX* GTensor::GetDataX(int flag, const string& sX) {
             // wX = ToX(gBUFF->tmpTernary);
             assert(gBUFF->tmpTernary->size() >= nEle);
             if (hOPT->hAR_quant != nullptr)
-                hQuant->params.distill.lenda = hOPT->DistillRate(0x0);
+                hQuant_->params.distill.lenda = hOPT->DistillRate(0x0);
             dT4B = Q_nThreadOfBlock(nCol, 4);
-            if (hQuant->isRTN()) {
-                if (hQuant->params.type == RTNf) {
+            if (hQuant_->isRTN()) {
+                if (hQuant_->params.type == RTNf) {
                     CU_Q42X_NF4<floatX><<<nRow, dT4B, 0, main_stream>>>(gama_T(), hBITARR(data), wX, nRow, nCol, disq.rc_normal, 42);
-                } else if (hQuant->params.type == RTN) {
+                } else if (hQuant_->params.type == RTN) {
                     // CU_Q42X_RTN<floatX><<<nRow, dT4B, 0, main_stream>>>(gama_T(), hBITARR(data), wX, spGroup[0], spGroup[1], disq.rc_normal, 42);
-                    TASKA_quant<floatX> task_q(this, hQuant, main_stream);  //, BLOCK_at_GROUP
+                    TASKA_quant<floatX> task_q(this, hQuant_, main_stream);  //, BLOCK_at_GROUP
                     if (DEBUG.verFakeQuant >= 0) {
                         T1pG(CU_FQUANT_128_<floatX, 32>, task_q, (floatX*)shadoW, wX, 0x0);
                         // PrintTensor<floatX>("shadoW", (floatX*)shadoW, true, nRow, nCol, ne[2], ne[3], -1);
@@ -280,18 +280,18 @@ floatX* GTensor::GetDataX(int flag, const string& sX) {
                         T1pG(CU_Q128toX_<floatX, 32>, task_q, (BIT_128*)(data), wX, 0x0);
                     }
                 } else {  // AWQ
-                    hQuant->params.blockAt = BLOCK_at_ROW;
-                    TASKA_quant<floatX> task_q(this, hQuant, main_stream);
+                    hQuant_->params.blockAt = BLOCK_at_ROW;
+                    TASKA_quant<floatX> task_q(this, hQuant_, main_stream);
                     // Print(name, 0, -1);
                     // qZero->Print("qzero", 0, -1);
                     // qScale->Print("scale", 0, -1);
                     // CU_Q42X_zs_v0<floatX><<<nGroup, dT4B, 0, main_stream>>>(TO<Q4_8>(qZero), TO<half>(qScale), (Q4_8*)(data), wX, nGroup, ldGroup / 8);
 
-                    T1pG(CU_Q42X_awq<floatX>, task_q, TO<Q4_8>(qZero), TO<half>(qScale), (Q4_8*)(data), wX, 0x0);
+                    T1pG(CU_Q42X_awq<floatX>, task_q, TO<Q4_8>(qZero_), TO<half>(qScale_), (Q4_8*)(data), wX, 0x0);
                     // CU_Q42X_awq_v0<floatX><<<task_q.grid3, task_q.block3, 0, main_stream>>>(TO<Q4_8>(qZero), TO<half>(qScale), (Q4_8*)(data), wX, task_q.nIn,
                     // task_q.nOut);
                 }
-            } else if (hQuant->params.type == KV_PolarQuant) {
+            } else if (hQuant_->params.type == KV_PolarQuant) {
                 assert(0);
             } else  // looking uo table
                 CU_Q42X_lut<floatX><<<nRow, dT4B, 0, main_stream>>>(gama_T(), hBITARR(data), wX, nRow, nCol, disq.rc_normal, 42);
@@ -301,8 +301,8 @@ floatX* GTensor::GetDataX(int flag, const string& sX) {
             // wX = ToX(gBUFF->tmpTernary);
             assert(gBUFF->tmpTernary->size() >= nEle);
             dT4B = Q_nThreadOfBlock(nCol, 3);  // 1 byre for 4 quant
-            if (hQuant->isRTN()) {
-                if (hQuant->params.isNormalFloat) {
+            if (hQuant_->isRTN()) {
+                if (hQuant_->params.isNormalFloat) {
                     CU_Q32X_NF3<floatX><<<nRow, dT4B, 0, main_stream>>>(gama_T(), hBITARR(data), wX, nRow, nCol, disq.rc_normal, 42);
                 } else
                     CU_Q32X_RTN<floatX><<<nRow, dT4B, 0, main_stream>>>(gama_T(), hBITARR(data), wX, nRow, nCol, disq.rc_normal, 42);
@@ -315,8 +315,8 @@ floatX* GTensor::GetDataX(int flag, const string& sX) {
         case typNUMBER::T_SIGN: {
             // wX = ToX(gBUFF->tmpTernary);
             if (hOPT->hAR_quant != nullptr)
-                hQuant->params.distill.lenda = hOPT->DistillRate(0x0);
-            TASKA_quant<floatX> task_q(this, hQuant, main_stream);
+                hQuant_->params.distill.lenda = hOPT->DistillRate(0x0);
+            TASKA_quant<floatX> task_q(this, hQuant_, main_stream);
             if (type == typNUMBER::T_SIGN) {
                 if (DEBUG.verFakeQuant >= 0) {
                     T1pG(CU_FQUANT_128_<floatX, 64>, task_q, (floatX*)shadoW, wX, 0x0);
@@ -334,7 +334,7 @@ floatX* GTensor::GetDataX(int flag, const string& sX) {
             // wX = ToX(gBUFF->tmpTernary);
             assert(gBUFF->tmpTernary->size() >= nEle);
             dT4B = Q_nThreadOfBlock(nCol, 2);  // 1 byre for 4 quant
-            if (hQuant->isRTN()) {
+            if (hQuant_->isRTN()) {
                 CU_Q22X_RTN<floatX><<<nRow, dT4B, 0, main_stream>>>(gama_T(), hBITARR(data), wX, nRow, nCol, disq.rc_normal, 42);
             } else
                 CU_Q22X_<floatX><<<nRow, dT4B, 0, main_stream>>>(gama_T(), hBITARR(data), wX, nRow, nCol, disq.rc_normal, 42);
@@ -363,7 +363,7 @@ floatX* GTensor::GetDataX(int flag, const string& sX) {
             assert(nRow % THREAD_TILE_M == 0 && nCol % THREAD_TILE_N == 0);
             // wX              = ToX(gBUFF->tmpTernary);
             floatGama* gam_ = gama_T();  //
-            CU_Tile2X_<floatX><<<dGrid, dBlock, smemPB, main_stream>>>(wX, gam_, 0.0, nRow, nCol, seed);
+            CU_Tile2X_<floatX><<<dGrid, dBlock, smemPB, main_stream>>>(wX, gam_, 0.0, nRow, nCol, seed_);
             // SYNC_STREAM();
             if (flag == -1)
                 gBUFF->tmpTernary->Print(sX.empty() ? name : sX, 0x0, -1);
@@ -379,7 +379,7 @@ floatX* GTensor::GetDataX(int flag, const string& sX) {
             break;
     }
 #ifndef NDEBUG
-    if (DEBUG.check_tensor_quant == 666 && hQuant != nullptr) {  // check quant-error
+    if (DEBUG.check_tensor_quant == 666 && hQuant_ != nullptr) {  // check quant-error
         // PrintTensor<floatX>("deQuant", wX, true, nRow, nCol, ne[2], ne[3], -1);
         float err = CU_OFF_avg<floatX>((floatX*)shadoW, wX, size(), true);
         // assert(err < 0.3);

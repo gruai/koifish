@@ -57,41 +57,6 @@ QWen3::QWen3(const std::string& nam_, struct CLI_params params, MODEL_ROLE role,
     config.model.isNormalBias  = false;
 }
 
-QWen38_strata::QWen38_strata(const std::string& nam_, struct CLI_params params, MODEL_ROLE role, int flag) : QWen(nam_, params, role, flag) {
-    // also support QWen2.5 model
-    assert(arch == MODEL_ARCH::NTP_QWEN38_STRATA);
-    dBase = config.model.sCardPath;
-    InitModel(0x0); //only for debug
-    string sPack;
-    config.ARG<std::filesystem::path>("pack_folder", dPackFolder);
-    config.ARG<std::filesystem::path>("mtp_folder", dMTPFolder);
-}
-
-static const char* kQuants[] = {"Q2_0", "IQ2_XS", "IQ3_XXS", "IQ3_S"};  // the sizes setup.py offers for this repo
-void QWen38_strata::InitModel(int flag) {
-    _INFO("QWen38_strata::%s: init model\n", __func__);
-    if (std::find(std::begin(kQuants), std::end(kQuants), tpQuant) == std::end(kQuants)) {
-        std::cerr << "unknown --quant " << tpQuant << "\n";
-        return;
-    }
-    int nShards       = 2;
-    bool isDownloaded = true;
-    for (int i = 1; i <= nShards; ++i) {
-        char name[256];
-        std::snprintf(name, sizeof(name), "%s/Qwen3.8-Flash-Next-GSQ-RCO-%s-%05d-of-%05d.gguf", tpQuant.c_str(), tpQuant.c_str(), i, nShards);
-        if (!std::filesystem::exists(dBase / name)) {
-            isDownloaded = false;
-        }
-        gguf_files.push_back(name);
-    }
-    if (isDownloaded) {
-    } else {
-        DownloadGGUF("ISTA-DASLab/Qwen3.8-Flash-Next-GSQ-RCO-GGUF", gguf_files, tpQuant, dBase);
-    }
-
-    // NLP_AutoRegressive::InitModel(flag);
-}
-
 std::string Fish::NN2NAME(const std::string& prefix, tpNEURON4NAME neuron, const std::string& suffix, int flag) {
     switch (neuron) {
         case ATTN_PRE_NORMAL:

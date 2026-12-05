@@ -177,7 +177,6 @@ floatLogits* T_generate_cuda(hFISH hFish, bool isOnlyUpdateKV, MODEL_CARD* hPipe
     return nullptr;
 #else
     constexpr int HEAD_DIM = 128;
-    int szBuffer           = hFish->config.chat_sampler.szBuffer;
     int seq_len            = hFish->curChatLen();
     int N_HEADS = hFish->config.n_head(), N_KV_HEADS = hFish->config.n_head_kv();
     float rope_theta = hFish->config.model.rope_theta;

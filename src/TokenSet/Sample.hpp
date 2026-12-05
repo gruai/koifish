@@ -13,12 +13,17 @@
 #include <memory>
 #include <random>
 #include <vector>
+#include "../Utils/GST_hashmap.hpp"
 
 class TokenCoral;
 class BATCH_INPUT;
 class FSerial;
 
-struct SAMP {
+using TOKEN_ID = uint32_t;
+/**
+    1.  @TokenCoral::SAMPLE_TYPE {        RANDOM_GENERATE,    SAMPLES_123,    };
+ */
+struct SAMP : public std::enable_shared_from_this<SAMP> {
     size_t pos = 0, len = 0;   //  range is [pos,pos+len)
     size_t off_cycle     = 0;  // more random
     int jump             = 0;
@@ -26,12 +31,13 @@ struct SAMP {
     int nPrefill         = 0;
     int nCollate         = 0;
     int prefix_blank     = 0;
+    int last_label       = -1;  // Maybe pad_id, or tokens[pos+len]
     TOKEN_ID last_target = (TOKEN_ID)(-1);
     std::vector<TOKEN_ID> ttoks;  // tmp_tokens - may change in training iters
     std::string desc, sLabel;
 
     void* target = nullptr;  // for Tokenset_HellaSwag
-    TOKENS_SECTION arrROI;   // region of interest:    like 1). answers for chatml-samp 2). tokens after result_marker
+    std::vector<std::tuple<int, int>> arrROI;   // region of interest:    like 1). answers for chatml-samp 2). tokens after result_marker
     size_t nzROI(int no, int flag = 0x0) {
         assert(no >= 0 && no < arrROI.size());
         auto [begin, end] = arrROI[0];
@@ -43,10 +49,7 @@ struct SAMP {
 
     enum S2TOKEN { RAW, DAOYIN, STATE_QUESTION };
     S2TOKEN s2token = DAOYIN;
-    virtual bool ToTokens(std::shared_ptr<TokenCoral> coral, S2TOKEN s2t, int flag = 0x0) {
-        assert(len > 0);
-        return true;
-    }
+    virtual bool ToTokens(std::shared_ptr<TokenCoral> coral, S2TOKEN s2t, std::vector<TOKEN_ID>& tokens, int nMost, int flag = 0x0);
     bool Serialize(FSerial& S, bool isSave, int flag);
     virtual void Dump(std::shared_ptr<TokenCoral> coral, const std::vector<TOKEN_ID>& tokens, int type, const std::string& desc = "", int flag = 0x0);
     virtual double UpdateTag(std::shared_ptr<TokenCoral> hDT, int* tag, int step, bool flip, int flag = 0x0);
@@ -74,7 +77,9 @@ typedef std::shared_ptr<SAMP> hSAMP;
  wavelengths."}
   ]
  */
-struct SAMP_CHATML : public SAMP {};  //  struct ChatML_samp
+struct SAMP_CHATML : public SAMP {
+    bool ToTokens(std::shared_ptr<TokenCoral> coral, S2TOKEN s2t, std::vector<TOKEN_ID>& tokens, int nMost, int flag = 0x0) override;
+};  //  struct ChatML_samp
 
 // With json structure, store much more meta info
 struct SAMP_JEV : public SAMP {
@@ -101,7 +106,7 @@ struct SAMP_JEV : public SAMP {
     std::string meta_source, meta_id, meta_split;
 
     bool MergeToCoral(std::shared_ptr<TokenCoral> coral, int flag = 0x0);
-    bool ToTokens(std::shared_ptr<TokenCoral> coral, S2TOKEN s2t, int flag = 0x0) override;
+    bool ToTokens(std::shared_ptr<TokenCoral> coral, S2TOKEN s2t, std::vector<TOKEN_ID>& tokens, int nMost, int flag = 0x0) override;
     void Dump(std::shared_ptr<TokenCoral> coral, const std::vector<TOKEN_ID>& tokens, int type, const std::string& desc = "", int flag = 0x0) override;
     bool User2Batch(shared_ptr<BATCH_INPUT> hBatch, int flag = 0x0) override;
 };

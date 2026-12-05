@@ -11,14 +11,14 @@
 #include "../CLI_params.hpp"
 
 #include <cstring>
-#include <execution>
 #include <filesystem>
 #include <iostream>
+#include <memory>
 
-#include "../Utils/GST_Serialize.hpp"
+#include "../Infer/Infer.hpp"
 #include "../Tensor/GTensor.hpp"
+#include "../Utils/GST_Serialize.hpp"
 #include "../Utils/GST_obj.hpp"
-#include "../Utils/GST_rander.hpp"
 #include "../lenda/kernel/SVD.hpp"
 #if defined(_USE_CUDA_FLOAT_)
 #include "../Device/CUDA/cuda_common.h"
@@ -80,8 +80,9 @@ JSON jKEY(const JSON& jConfig, const std::vector<std::string>& keys, int flag) {
         }
         cur = cur[key];
     }
-    auto path = std::reduce(std::execution::seq, keys.begin(), keys.end(), std::string{},
-                            [](std::string a, const std::string& b) { return a.empty() ? b : a + "," + b; });
+    // auto path = std::reduce(std::execution::seq, keys.begin(), keys.end(), std::string{},
+    //                         [](std::string a, const std::string& b) { return a.empty() ? b : a + "," + b; });
+    auto path = std::accumulate(keys.begin(), keys.end(), std::string{}, [](std::string a, const std::string& b) { return a.empty() ? b : a + "," + b; });
     if (cur.is_null()) {
         _WARN("jKEY(%s) is null @\"%s\"!!!", key.c_str(), path.c_str());
         return nullptr;
@@ -106,7 +107,7 @@ bool jK2S(const JSON& jConfig, const std::vector<std::string>& keys, char** str,
     return true;
 }
 
-bool J_dump(const std::string& path, const JSON& jObj, int flag) {
+bool jDump(const std::string& path, const JSON& jObj, int flag) {
     // assert(js.Valid());
     std::ofstream file(path);
     if (file.is_open()) {
@@ -384,8 +385,33 @@ bool CLI_params::JModel2Params(int flag) {
         }
         jBackBone = jKEY(jModel, {"backbone"});
         if (jBackBone.empty()) {
-            _ERROR("%s  No \"backbone\" in jConfig!!!", __func__);
-            return false;
+            jModel["backbone"] = JSON::parse(
+                R"({
+                    
+                        "inp_embd": {
+                            "Embedding+": []
+                        },
+                        "layer": {
+                            "attn": {
+                                "QKV": []
+                            },
+                            "ffn": {
+                                "FFN": []
+                            }
+                        },
+                        "output_norm": {
+                            "Normal": []
+                        },
+                        "out": {
+                            "CLASIFY": []
+                        }
+                    
+                })");
+            jBackBone = jKEY(jModel, {"backbone"});
+            if (jBackBone.empty()){
+                _ERROR("%s  No \"backbone\" in jConfig!!!", __func__);
+                return false;                
+            }
         }
         if (jModel.find("hf-card") != jModel.end()) {  // just
             model.sCardPath      = jKV(jModel, {"hf-card"}, model.sCardPath);
@@ -401,11 +427,11 @@ bool CLI_params::JModel2Params(int flag) {
             XI.Init(this, jModel, 0x0);
         }
 
-        if (jModel.find("token_bin_path") != jModel.end())  //  only for custom
-            model.sTokenBinPath = jKV(jModel, {"token_bin_path"}, model.sTokenBinPath);
-        else {
-            // model.sTokenBinPath = "./Datasets/climb-1b/tokenizer.dat";
-        }
+        // if (jModel.find("token_bin_path") != jModel.end())  //  only for custom
+        //     model.sTokenBinPath = jKV(jModel, {"token_bin_path"}, model.sTokenBinPath);
+        // else {
+        //     // model.sTokenBinPath = "./Datasets/climb-1b/tokenizer.dat";
+        // }
         model.pad_vocab_size = jKV(jModel, {"vocab_size"}, model.pad_vocab_size);
 
         jQuant = jKEY(jConfig, {"quantizer"});
@@ -537,18 +563,18 @@ uint32_t CLI_params::n_ctx() const {
     switch (phase) {
         case P_CHAT_1:
             assert(0);
-            // n = chat_sampler.nSeqRecommend == -1 ? chat_sampler.nSeqLimit : chat_sampler.nSeqRecommend;
+            // n = chat_sampler->nSeqRecommend == -1 ? chat_sampler->nSeqLimit : chat_sampler->nSeqRecommend;
             // if (n_ctx_train > 0)
             //     assert(n <= n_ctx_train);
             break;
         case P_CHAT_N:
             assert(0);
-            // n = chat_sampler.nSeqRecommend;
+            // n = chat_sampler->nSeqRecommend;
             // if (n_ctx_train > 0)
             //     assert(n <= n_ctx_train);
             break;
         case P_EVAL_CHAT:
-            return chat_sampler.nSeqRecommend;  // common.n_ctx;
+            return chat_sampler->nSeqRecommend;  // common.n_ctx;
             break;
         default:
             return common.n_ctx;
@@ -918,15 +944,6 @@ void CLI_params::OnArch() {
             DEBUG.T_classifier_ver = 1;
             n_embd_head_v = 64, n_embd_head_k = 64, n_ctx_train = 1024;
 
-            // if (model.layerps.size() == 0 && !isJModel) {  //  deprecated
-            //     int n_ff0 = jKV(jConfig, {"model_v0", "ffn", "length"}, 3072, false), nLay = nLayer();
-            //     int hd = nEmbed() / n_head();
-            //     for (int i = 0; i < nLayer(); i++) {
-            //         MODEL_CARD::LAY_PARAM lay(nH, nH, hd, n_ff0);
-            //         model.layerps.push_back(lay);
-            //     }
-            // }
-
             // model.tpPreLogits = typNUMBER::BF16;
             //  need new GEMM! cuBLASLt requires bias in FP8 mode to be BF16... (sigh)
             model.isNormalBias       = true;
@@ -1295,11 +1312,11 @@ bool CLI_params::ToJConfig(int flag) {
         jBackBone["norm"]["Normal"]            = JSON::array();
         jBackBone["output"]["CLASIFY"]         = JSON::array();
         jConfig["model"]["backbone"]           = jBackBone;
-        J_dump("./log/_koifish_jBackBone_.json", jBackBone);
+        jDump("./log/_koifish_jBackBone_.json", jBackBone);
 
-        if (!J_isEmpty(jCoral)) {
-            jConfig["datasets"] = jCoral;
-        }
+        // if (!J_isEmpty(jCoral)) {
+        //     jConfig["datasets"] = jCoral;
+        // }
 
         if (jQuant.empty()) {
             if (DEBUG.test_quant) {
@@ -1315,7 +1332,7 @@ bool CLI_params::ToJConfig(int flag) {
             jConfig["vendor_quantizer"] = jVendorQuant;
         }
 
-        jConfig["gpt"]["max_seq_len"] = chat_sampler.nSeqLimit;
+        jConfig["gpt"]["max_seq_len"] = chat_sampler->nSeqLimit;
         // jConfig["debug"]["prompts"] = "hello";
 
         common.seed     = 42;
@@ -1339,6 +1356,8 @@ bool CLI_params::ToJConfig(int flag) {
         return false;
     }
 }
+
+CLI_params::CLI_params() { chat_sampler = std::make_shared<CHAT_SAMPLER>(); }
 /*
     Some trick
     1 Large batch size would decrease osillation
@@ -1405,7 +1424,7 @@ bool CLI_params::InitJConfig(int flag) {
             // _WARN("[Tokenizer] No tokenizer, would use defualt tokenizer of Koifish @%s\n", model.sTokenJsonPath.c_str());
         }
 
-        chat_sampler.Init(this, jConfig);
+        chat_sampler->Init(this, jConfig);
         n_swarm = jKV(jConfig, {"train", "swarm"}, 1);
 
         // common.seed = jKV(jConfig, {"seed"}, common.seed);
@@ -1443,16 +1462,18 @@ bool CLI_params::InitJConfig(int flag) {
         DEBUG.N_mostEvalSamp  = jKV(jConfig, {"debug", "most_eval_samp"}, DEBUG.N_mostEvalSamp);
         DEBUG.fHiddenFeature  = jKV(jConfig, {"debug", "path_feat"}, DEBUG.fHiddenFeature);
         DEBUG.sPromptGuide    = jKV(jConfig, {"debug", "prompt_guide"}, DEBUG.sPromptGuide);
-        DEBUG.prompts         = {"hello",
-                                 "What is the capital of Shanghai?",
-                                 "Who wrote the play Romeo and Juliet?",
-                                 "In which year did the Titanic sink?",
-                                 "What is the chemical symbol for the element gold?",
-                                 "What is the longest river in the world?",
-                                 "Sally (a girl) has 3 brothers. Each brother has 2 sisters. How many sisters does Sally have?",
-                                 "How many games did Arsenal FC go unbeaten during the 2003-2004 season of the English Premier League",
-                                 "I get out on the top floor (third floor) at street level. How many stories is the building above the ground?",
-                                 "天命玄鸟,降而生生. 玄鸟是什么鸟?"};
+        if (DEBUG.prompts.empty()) {  // may init from "--prompts",  "Write a quick sort algorithm in c++.",
+            // DEBUG.prompts = {"hello",
+            //                  "What is the capital of Shanghai?",
+            //                  "Who wrote the play Romeo and Juliet?",
+            //                  "In which year did the Titanic sink?",
+            //                  "What is the chemical symbol for the element gold?",
+            //                  "What is the longest river in the world?",
+            //                  "Sally (a girl) has 3 brothers. Each brother has 2 sisters. How many sisters does Sally have?",
+            //                  "How many games did Arsenal FC go unbeaten during the 2003-2004 season of the English Premier League",
+            //                  "I get out on the top floor (third floor) at street level. How many stories is the building above the ground?",
+            //                  "天命玄鸟,降而生生. 玄鸟是什么鸟?"};
+        }
 
         DEBUG.eval_Generate = jKV(jConfig, {"debug", "eval_generate"}, DEBUG.eval_Generate);  //
         //  522 TB ÷ 0.24 TB/day ≈ 2175 day ≈ 6 year
@@ -1618,20 +1639,19 @@ void CLI_params::OnPhase(LIFE_PHASE _phase, int flag) {
     FILE_FORMAT_TYPE format = model.ckp_format;
     switch (phase) {
         case P_CHAT_1:
-            common.n_batch          = 1;
-            distill.anneal          = ANNEAL_SCHEDULE::ANNEAL_OFF;
-            distill.lenda           = -1.0;
-            chat_sampler.test_every = 1;
+            common.n_batch           = 1;
+            distill.anneal           = ANNEAL_SCHEDULE::ANNEAL_OFF;
+            distill.lenda            = -1.0;
+            chat_sampler->test_every = 1;
             break;
         case P_CHAT_N:
-            common.n_batch          = 1;
-            distill.anneal          = ANNEAL_SCHEDULE::ANNEAL_OFF;
-            distill.lenda           = -1.0;
-            chat_sampler.test_every = 1;
+            common.n_batch           = 1;
+            distill.anneal           = ANNEAL_SCHEDULE::ANNEAL_OFF;
+            distill.lenda            = -1.0;
+            chat_sampler->test_every = 1;
             break;
         case P_EVAL_CHAT:
-            if (chat_sampler.system_guide.empty())
-                chat_sampler.system_guide = DEBUG.sPromptGuide;
+            chat_sampler->jinja_.onlyUser = false;
             // common.n_batch          = 1;
             break;
         case P_EVAL_:
@@ -1947,146 +1967,6 @@ void MODEL_CARD::Dump(int typ) {
     // _INFO("\tMODEL card=%s\n", sCardPath.c_str());
 }
 
-static string SYSTEM_GUIDE_bool =
-    ("You will be given a passage from Wikipedia and a yes/no question about it. "
-     "Decide whether the correct answer to the question is yes or no, based on the passage. "
-     "Reply 'true' if the answer is yes and 'false' if the answer is no. "
-     "Reply with that single word only.\n\n"
-     "Guidelines:\n"
-     "- Use the passage as the main evidence. Use general knowledge only to interpret it.\n"
-     "- If the passage describes the opposite of what the question asks, or says it is not the case, the answer is false.\n"
-     "- Pay attention to negations, exceptions, and qualifiers such as \"only\", \"never\", \"at least\".");
-
-/**
-The exact behavior can vary based on model version, configuration, and prompt design
-1. enable_thinking
-    If ask "<|im_start|>user\n%s<|im_end|>\n<|im_start|>assistant\n": The model generates a response starting with <think>(internal thinking) because that's how
-it was trained for reasoning tasks If ask "<|im_start|>user\n%s<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n": The model sees that the "thinking"
-part (<think>followed by \n\n</think>\n\n) is already provided​ in the prompt The model interprets this as: the assistant has already done its thinking, and
-now it's at the point of producing the final answer Since the thinking is complete (marked by </think>), the model just continues with the actual response.
-
-2. For raw prompt(like "hello") alone without <|im_start|> / <|im_end|> / `` template markers
-Qwen3’s tokenizer + generation pipeline doesn’t detect a valid chat turn boundary
-The model falls into:auto-completing random internal reasoning tokens spitting out garbled thought fragments, repeated words, nonsense rambling
-it’s trying to "continue raw text" instead of "respond to user chat"
- */
-bool CHAT_SAMPLER::InitPromptTemplate(CLI_params* hConfig, int flag) {
-    // enable_thinking = hConfig->model.enable_thinking;
-    system_prompt_template = "<|im_start|>system\n%s<|im_end|>\n";  // %s=>system guide
-    if (enable_thinking) {                                          // load the "thinking" versions of the templates
-        prompt_template = "<|im_start|>user\n%s<|im_end|>\n<|im_start|>assistant\n";
-        system_prompt_template += prompt_template;
-        // system_prompt_template = "<|im_start|>system\n%s<|im_end|>\n<|im_start|>user\n%s<|im_end|>\n<|im_start|>assistant\n";
-    } else {  // load the standard versions of the templates
-        prompt_template = "<|im_start|>user\n%s<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n";
-        string sX =
-            "You are a strict yes/no classifier. Answer ONLY with the single word 'yes' or 'no'. Do not explain, do not add punctuation, do not add any other "
-            "text.";
-        system_prompt_template += prompt_template;
-        // system_prompt_template = "<|im_start|>system\n%s<|im_end|>\n<|im_start|>user\n%s<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n";
-    }
-    string user_info;
-    auto jGen = hConfig->jConfig["generate"];
-    if (jGen.find("template") != jGen.end()) {
-        user_info              = jKV(jGen, {"template"}, user_info);
-        prompt_template        = user_info;
-        system_prompt_template = user_info;
-    }
-
-    return true;
-}
-/**
- * Context:
-Persian (Farsi) is one of the Western Iranian languages... [your passage here] ...
-
-Question: Do Iran and Afghanistan speak the same language?
-Answer strictly with 'yes' or 'no':<|im_end|>
-
-Yes, adding that "Context:" label and structuring the question will very likely improve accuracy—but the reason is not that Qwen3 has a special hard-coded
-preference for the literal word "Context." The benefit comes from clearer instruction following and reduced ambiguity, not from a magic keyword.
- */
-
-bool CHAT_SAMPLER::Init(CLI_params* hConfig, const JSON& jConfig, int flag) {
-    if (jConfig.find("generate") == jConfig.end())
-        return false;
-
-    auto jGen = jConfig["generate"];
-    if (jGen.find("max_seq_len") != jGen.end())
-        nSeqLimit = jKV(jConfig, {"generate", "max_seq_len"}, nSeqLimit);  // "gpt", "max_seq_len"
-    else {
-        nSeqLimit = hConfig->n_ctx();
-    }
-    if (jGen.find("max_seq_len") != jGen.end())
-        nSeqRecommend = jKV(jConfig, {"generate", "seq_len"}, nSeqRecommend);
-    else {
-        nSeqRecommend = hConfig->n_ctx();
-    }
-    test_every    = jKV(jConfig, {"generate", "eval-every"}, test_every);  //"train", "gpt-every"
-    top_k         = jKV(jConfig, {"generate", "top_k"}, top_k);
-    temperature   = jKV(jConfig, {"generate", "temperature"}, temperature);
-    prompt        = jKV(jConfig, {"generate", "prompt"}, prompt);
-    most_hua      = jKV(jConfig, {"generate", "most-hua"}, most_hua);
-    system_guide  = jKV(jConfig, {"generate", "system_guide"}, system_guide);
-    isPrefixBlank = jKV(jConfig, {"generate", "isPrefixBlank"}, isPrefixBlank);
-    string key    = "";
-    key           = "MD_" + jKV(jConfig, {"generate", "method"}, key);
-    STR2ENUM(key, tpZhuomo);
-
-    if (nSeqLimit <= 0)
-        nSeqLimit = KOIFISH_LITE_CHAT_LIMIT;
-
-    return true;
-}
-
-bool CHAT_SAMPLER::OnArch(MODEL_ARCH arch, int flag) {
-    switch (arch) {
-        case MD_QWEN:
-        case MD_AR_QWEN:
-            mode = enable_thinking ? CHAT_MODE::CHATML_THINK : CHAT_MODE::CHATML_ASSIST;
-            //  Diffusion LMs do bidirectional iterative denoising, not left‑to‑right autoregressive decoding, do not require AR-style chat templates.
-            prompt_template = "%s";
-            if (nSeqRecommend <= 0) {  // should be {"generate","seq_len"}
-                nSeqLimit     = 256;
-                nSeqRecommend = 256;
-            } else {
-                nSeqLimit = nSeqRecommend;
-            }
-            assert(nSeqRecommend > 0);
-            system_prompt_template = "%s";
-            top_p                  = 1.0;
-            break;
-        default:
-            if (test_every > 0)
-                mode = enable_thinking ? CHAT_MODE::CHATML_THINK : CHAT_MODE::CHATML_ASSIST;
-            break;
-    }
-    return true;
-}
-
-std::string CHAT_SAMPLER::toChatML(const std::vector<ChatML_samp>& lines, int flag) {
-    /*char *rendered_prompt =new char[szBuffer]();    //szBuffer
-    if (flag==0x0) {
-        sprintf(rendered_prompt, system_prompt_template.c_str(), line.role.c_str(), line.content.c_str());
-    } else {
-        sprintf(rendered_prompt, prompt_template.c_str(), line.content.c_str());
-    }
-    string sChat = rendered_prompt;
-    delete[] rendered_prompt;*/
-    std::string result;
-    for (const auto& line : lines) {
-        result += "<|im_start|>" + line.role + "\n";
-        if (line.role == "assistant") {
-            if (enable_thinking) {
-                result += "\n\n";
-            } else {
-                result += "<think>\n\n</think>\n\n";
-            }
-        }
-        result += line.content + "<|im_end|>\n";
-    }
-    return result;
-}
-
 void DISTILLATION_CARD::Dump(int typ) {
     _INFO("[Distillation]: anneal=%s lenda=%g",
           anneal == ANNEAL_DECAY_COSINE   ? "cosine"
@@ -2161,8 +2041,8 @@ bool MODEL_CARD::InitHugFace(CLI_params* hConfig, const JSON& jConfig, bool need
     assert(!sCardPath.empty());
     int head_dim = -1, n_heads = -1, n_kv_heads = -1, n_FF = -1;
     if (needAlign) {  //! isInitFromFolder
-        sTokenBinPath = "./assets/tokenizer_151936.bin";
-        n_layers      = hConfig->nLayer();
+        // sTokenBinPath = "./assets/tokenizer_151936.bin";
+        n_layers = hConfig->nLayer();
         for (int i = 0; i < n_layers; i++) {
             int nH = hConfig->n_head(i), nF = hConfig->n_ff(i);
             assert(nH > 0 && nF > 0);
@@ -2208,9 +2088,9 @@ bool MODEL_CARD::InitHugFace(CLI_params* hConfig, const JSON& jConfig, bool need
             }
             break;
     }
-
-    sTokenJsonPath   = sCardPath + "tokenizer.json";
-    sTokenConfigPath = sCardPath + "tokenizer_config.json";
+    dirTokenizer = sCardPath;
+    // sTokenJsonPath   = sCardPath + "tokenizer.json";
+    // sTokenConfigPath = sCardPath + "tokenizer_config.json";
     // LoadJsonFile(sTokenPath,jTokenizer);                             // }
 
     if (jModelParam.empty() || onlyTokenizer) {
@@ -2292,16 +2172,6 @@ bool MODEL_CARD::InitHugFace(CLI_params* hConfig, const JSON& jConfig, bool need
     }
 
     return true;  //
-}
-
-std::string CHAT_SAMPLER::GetPrompt(const std::string& prompt_0, const std::string& sys, int flag) {
-    char rendered_prompt[szBuffer] = "\0";
-    if (!sys.empty()) {
-        system_guide = sys;
-    }
-    sprintf(rendered_prompt, system_prompt_template.c_str(), system_guide.c_str(), prompt_0.c_str());
-    std::string prompt = G_rewrite_special_tokens(rendered_prompt);
-    return rendered_prompt;
 }
 
 // the block of tokens that the lightweight draft model proposes and the full target model verifies in a single decode step

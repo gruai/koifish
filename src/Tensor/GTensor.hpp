@@ -11,12 +11,8 @@
 #include <stdio.h>
 
 #include <array>
-#include <atomic>
 #include <cassert>
-#include <complex>
-#include <fstream>
 #include <memory>
-#include <thread>
 #include <typeinfo>
 #include <vector>
 using namespace std;
@@ -146,21 +142,21 @@ struct Distri_OFF : public Distri_PIPE {};
  */
 class GTensor : public std::enable_shared_from_this<GTensor> {
    private:
-    void* raw = nullptr;
+    void* raw_ = nullptr;
 
    protected:
-    Fish* hFish = nullptr;
+    Fish* hFish_ = nullptr;
     // include neuron,hquant,...
-    GENSOR_INFO* ginfo = nullptr;
+    GENSOR_INFO* ginfo_ = nullptr;
 
-    std::vector<GTensor*> refered;
-    std::vector<hGTensor> fuyous;
-    std::shared_ptr<EDGE_DEVICES> hDevice = nullptr;
-    std::array<size_t, 2> data_offsets;  //
-    std::vector<uint8_t> msgpack;
+    std::vector<GTensor*> refered_;
+    std::vector<hGTensor> fuyous_;
+    std::shared_ptr<EDGE_DEVICES> hDevice_ = nullptr;
+    std::array<size_t, 2> data_offsets_;  //
+    std::vector<uint8_t> msgpack_;
 
-    size_t szData = 0, szGama = 0, szUse = 0, szGrad = 0, szM = 0, szV = 0;
-    int last_iter = -1;
+    size_t szData_ = 0, szGama_ = 0, szUse_ = 0, szGrad_ = 0, szM_ = 0, szV_ = 0;
+    int last_iter_ = -1;
     //  support dynamic change shape&type!  return false if not change anything
 
     virtual bool ReShape(SHAPE shape_, typNUMBER tpD_, int flag = 0x0);
@@ -168,20 +164,20 @@ class GTensor : public std::enable_shared_from_this<GTensor> {
         assert(0);
         return nullptr;
     }
-    int mem_status = -1;
-    uint32_t seed = 88888888, param_seed = 0x0;
+    int mem_status_ = -1;
+    uint32_t seed_ = 88888888, param_seed_ = 0x0;
     enum REF_TYPE {
         NO,
         ALL,
         PARAM,
     };
-    REF_TYPE tpRef = REF_TYPE::NO;
-    hGTensor hRef  = nullptr;
-    void* raw_data = nullptr;
+    REF_TYPE tpRef_ = REF_TYPE::NO;
+    hGTensor hRef_  = nullptr;
+    void* raw_data_ = nullptr;
 
     // @GetDynamicQuant @GeQuant::ExTensor
-    shared_ptr<GeQuant> hQuant = nullptr;
-    hGTensor qZero = nullptr, qScale = nullptr;  // quantization params, may have different meaning/name in different model
+    shared_ptr<GeQuant> hQuant_ = nullptr;
+    hGTensor qZero_ = nullptr, qScale_ = nullptr;  // quantization params, may have different meaning/name in different model
 
     // arrLORA wLoABs; // = GeNeuron_::wLoABs
 
@@ -369,8 +365,8 @@ class GTensor : public std::enable_shared_from_this<GTensor> {
 
     bool isParam() const { return BIT_TEST(flags, F_PARAM); }
     bool isAtHost() const;
-    bool isRefer(int tp = 0x0) const { return hRef != nullptr; }
-    hGTensor GetRefer() { return hRef; }
+    bool isRefer(int tp = 0x0) const { return hRef_ != nullptr; }
+    hGTensor GetRefer() { return hRef_; }
     virtual void SetRefer(hGTensor hR, int flag = 0x0);
 
     shared_ptr<GeNeuron> GetNeuron(int flag = 0x0) const;
@@ -408,7 +404,7 @@ class GTensor : public std::enable_shared_from_this<GTensor> {
         }
         return 1;
     }
-    virtual size_t nByte() const { return szData; }
+    virtual size_t nByte() const { return szData_; }
     virtual size_t nByte_CKP(const CheckPoint_Params&, int flag = 0x0) const;
     //   A weight matrix is a linear operator on RMS-normed vector spaces.
     virtual bool isWMAT(int flag = 0x0) const;

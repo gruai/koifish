@@ -128,27 +128,58 @@ void SAMP_JEV::Dump(hDataToken coral, const std::vector<TOKEN_ID>& tokens, int t
     return;
 };
 
-std::string Fish::GetPrompt(const std::string& prompt_0, const std::string& sys, int flag) { return config.chat_sampler.GetPrompt(prompt_0, sys, flag); }
+bool SAMP_CHATML::ToTokens(hDataToken coral, S2TOKEN s2t_, TOKENS& tokens, int nMost, int flag) {
+    TOKENS prompt;
+    if (!coral->getTokens(pos, len, prompt, s2t_, flag))
+        return false;
+    Fish* hFish      = coral->getCurrentFish();
+    hTokenizer hDict = hFish->GetTokenizer();
+    TOKEN_ID pad_id  = hDict->S._pad;
+    tokens.insert(tokens.end(), prompt.begin(), prompt.end());
+    if (tokens.size() > nMost) {
+        last_label = tokens[nMost];
+        tokens.resize(nMost);  // keeps first 512 elements
+        tokens.shrink_to_fit();
+    } else {
+        last_label = pad_id;
+    }
+
+    switch (s2t_) {
+        default:
+            for (int64_t i = tokens.size(); i < nMost; ++i) {
+                tokens.push_back(pad_id);
+            } /**/
+            break;
+    }
+
+    return true;
+}
+
 // MAX_STATE, MAX_BRANCH = 384, 1024
 /**
  * 1. label, src, meta_	are not part of the Jev request. Just for evaluation (ground truth, source, hashes, split)
  * 2.
  */
-bool SAMP_JEV::ToTokens(hDataToken coral, S2TOKEN s2t_, int flag) {
+bool SAMP_JEV::ToTokens(hDataToken coral, S2TOKEN s2t_, std::vector<TOKEN_ID>& tokens, int nMost, int flag) {
     if (len > 0)
         return true;
+    tokens.clear();
     s2token = s2t_;
     TOKEN_ID idState, idQuestion, idOption, idOption_1, idDecide;
     hTokenizer dict = coral->hDict;
     int nContext    = coral->hFish->curContextLen();
     bool isDaoyin   = true;  //  daoyin, yaoyin
-    // string sY       = sLabel;
     switch (s2token) {
         case DAOYIN: {
             Fish* hFish    = coral->hFish;
             string prompt0 = state + question + "?";  // + "\nAnswer strictly with 'true' or 'false':";
-            string prompt  = hFish->GetPrompt(prompt0);
+            string prompt  = hFish->config.chat_sampler->jinja_.ApplyT(prompt0);
             TOKENS cur     = dict->Encode(prompt);
+            if (0) {
+                string sBack = dict->Decode(cur, false);
+                if (prompt != sBack)
+                    _INFO("\n[PROMPT] %ld tokens \"%s\"", cur.size(), prompt.c_str());
+            }
             // assert(cur.size() <= 384);
             ttoks.insert(ttoks.end(), cur.begin(), cur.end());
         } break;

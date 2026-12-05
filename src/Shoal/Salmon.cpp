@@ -7,8 +7,8 @@
  *  \brief Scoring(返璞) model
  *  \author Yingshi Chen
  */
+#include "../Infer/GoPT.hpp"
 #include "../Shoal/gLLM.hpp"
-#include "../Utils/GST_Application.hpp"
 #include "Scheduler.hpp"
 
 /**
@@ -124,6 +124,7 @@ int Salmon::Chat(int iter, int flag) {
     double start_time = 0, eval = 0;
     string rendered_prompt;
     hChater gopt = GetGenerator();
+    gopt->Dump(0x0);
     gopt->InitRandomState();
     Head4Token* header = GetNeuron<Head4Token>("Head4Token", 0);
     // header->dump_flag  = -1;  // only for debug
@@ -259,7 +260,7 @@ TOKEN_ID GOPT_Diffusion::Sample(hBATCH hB, bool is_resampling) {
     // cur_answer = tokenizer->Decode(tokens);
     // if (!fResult.empty())
     //     STR2FILE(fResult, cur_answer, std::ofstream::out);
-    // _INFO("GOPT_Diffusion::Sample stp=%d answer=\n%s\n", nStep, cur_answer.c_str());
+    // _INFO("GOPT_Diffusion::Sample_ stp=%d answer=\n%s\n", nStep, cur_answer.c_str());
     if (fish_0->isAtPhase(P_CHAT_N)) {
         for (auto hLogit : candLogit) {
             // hLogit->Dump(100);

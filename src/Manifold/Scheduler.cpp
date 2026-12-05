@@ -245,8 +245,8 @@ void GeNeuron::ManageMemory(DATA_PLACE target, int typ, int flag) {
                     op = "Symbolic";
                 } else {
                     if (!hFish->isTrain() && t->isParam()) {  // when infer, all parameters are load from mmp
-                        if (t->hRef != nullptr) {
-                            t->ShareMemory(t->hRef);
+                        if (t->hRef_ != nullptr) {
+                            t->ShareMemory(t->hRef_);
                         }
                         DEBUG_HERE;
                         continue;

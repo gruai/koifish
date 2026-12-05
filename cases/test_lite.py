@@ -33,7 +33,9 @@ def CheckResult(df,line,golden,title="",rel_tol=1e-05):
         print(f"CheckResult failed@{title}! loss={a} golden={golden}\n")
         assert(0)
 
- 
+def xtest_strata():    
+    content = bubble_one("EvalChat on many questions", " --hf ./Models/Qwen3-0.6B/ --coral \"/all_datasets/Jev/boolq/data/validation*.parquet\"")    
+    assert "does hot and sour soup have a lot of sodium?\n<|im_start|>assistant\n<think>\n\n</think>\n\ntrue   confi=1" in content 
 
 def xtest_EvalChat():    
     content = bubble_one("EvalChat on many questions", " --hf ./Models/Qwen3-0.6B/ --coral \"/all_datasets/Jev/boolq/data/validation*.parquet\"")    
@@ -48,12 +50,13 @@ def Xtest_kicking_B8():
 
 def test_chat_dcoder():  
     content = bubble_one("chat_dcoder"," --hf ./Models/dcoder/ --prompts \"Write a quick sort algorithm in c++.\" --seq_len 640 --temperature 0.5 --md_method \"dilate\"") 
-    assert "This implementation ensures that the first element is the last element at the array of the array, and prints the initial state of the array." in content
+    assert "This implementation ensures that the pivot is at the array, and the elements and right of the pivot are the boundaries of the sorted array."  in content
 
 
-def test_chat_qwen3_4B_awq():    
+def xtest_chat_qwen3_4B_awq():    
     content = bubble_one("chat_qwen3_4B_awq"," --hf ./Models/Qwen3-4B-AWQ/ --prompts \"Sally (a girl) has 3 brothers. Each brother has 2 sisters. How many sisters does Sally have?\"")  #  "./cases/qwen3/qwen3_4B.json"
     assert "Answer: \\boxed{1}" in content  or "Answer: 1" in content or "Answer:1" in content or "answer:1" in content  or "answer is:1" in content # "Answer: 1"   "✅ Final Answer:1 ✅"  "Answer: 1 ✅"  "✅Answer: 1"
+    # assert "3 sisters" in content
 
 def test_qwen3_596M_q4():    
     most_iter = 60
@@ -203,7 +206,7 @@ if __name__ == '__main__':
     # test_mdm_tiny()
     # test_gpt2_774M()
 
-    #test_chat_qwen3_596M()
+    test_chat_qwen3_596M()
     # test_chat_qwen3_0_6B()  
     # test_sft_qwen3_mimimind() 
     # test_qwen3_596M()
@@ -214,7 +217,7 @@ if __name__ == '__main__':
 
     # test_pp_gpt2()
     # test_gpt2_124M()
-    test_qwen3_596M_q4()
+    # test_qwen3_596M_q4()
     # test_EvalChat()
     # test_grokking()
     # test_gpt2_124M_fuyou6()

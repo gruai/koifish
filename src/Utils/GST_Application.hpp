@@ -12,13 +12,22 @@
 
 #include <csignal>
 #include <iostream>
-#include <memory>
+#include <thread>
 
 #include "../CLI_params.hpp"
 #include "../g_def_x.hpp"
-#include "./os/GST_os.hpp"
 #include "GST_obj.hpp"
+#ifdef _USE_WEBVIEW_
+#include "webview/webview.h"
+#endif
 
+struct AppMetaInfo {
+    std::string name;
+    std::string version;
+    std::filesystem::path exe;
+
+    std::filesystem::path dir() const { return exe.parent_path(); }
+};
 struct AppResult {
     std::error_code error_code;
     std::string error_message;
@@ -40,13 +49,14 @@ class GST_Application {
     static bool g_running;
     static GST_Application* g_instance;
 
-    std::chrono::system_clock::time_point start_time, end_time;
+    std::chrono::system_clock::time_point start_time_, end_time_;
 
    protected:
-    string name = "GST_Application";
-    CmdLineParser cli_parser;
+    AppMetaInfo meta_;  // name_ = "GST_Application",
+    string fish_name_ = "fish";
+    CmdLineParser cli_parser_;
     virtual bool ParseCmdline(int flag = 0x0) { return true; }
-    CLI_params params;
+    CLI_params params_;
 
    public:
     GST_Application(const string& _name, int argc, char* argv[], int flag = 0x0);
@@ -76,7 +86,7 @@ class GST_Application {
         }
         return g_instance;
     }
-
+    std::string getMetaInfo(int type, int flag = 0x0);
     // Similar to OnExitInstance
     virtual void Cleanup();
 
@@ -137,4 +147,37 @@ class GST_Application {
 
     void ReloadConfiguration() { std::cout << "Reloading configuration..." << std::endl; }
 };
-extern std::string g_sAppName, g_sAppPath;
+// extern std::string g_sAppName, g_sAppPath;
+
+class GST_MVC_APP : public GST_Application {
+   public:
+    // Send newly generated text to the page; either part may be empty.
+    using TokenSink = std::function<void(const std::string& reasoning, const std::string& content)>;
+
+    GST_MVC_APP(const std::string& name, int argc, char* argv[], int flag = 0x0) : GST_Application(name, argc, argv, flag) {}
+
+    int Swim() override;
+
+   protected:
+    // Runs on a worker thread. request: {messages:[{role,content}], temperature?, ...}
+    // Check `stop` between tokens and return when it is true. Throw to report errors.
+    virtual void OnGenerate(const json11::Json& request, const TokenSink& emit, const std::atomic<bool>& stop) = 0;
+    // Runs on a worker thread. Throw to report errors.
+    virtual void OnSetLoaded(bool load) = 0;
+
+    // These run on the UI thread, possibly while a worker is busy:
+    // keep them quick and thread-safe.
+    virtual bool IsLoaded() const = 0;
+    virtual json11::Json OnMetrics() { return json11::Json{json11::Json::object{}}; }
+    virtual json11::Json OnProps() { return json11::Json{json11::Json::object{}}; }
+
+   private:
+    void Bind();
+    void StartJob(const std::string& id, std::function<void()> job);
+    void Post(const std::string& js);
+#ifdef _USE_WEBVIEW_
+    std::unique_ptr<webview::webview> view_;
+#endif
+    std::thread worker_;
+    std::atomic<bool> busy_{false}, stop_{false}, closing_{false};
+};

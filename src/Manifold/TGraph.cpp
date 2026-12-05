@@ -902,7 +902,7 @@ void GENSOR_TOPU::Insert(hGTensor gensor, const GENSOR_INFO& gi, int flag) {
     infos[gensor]    = gi;
     infos[gensor].sX = gensor->name;
 
-    gensor->ginfo = &(infos[gensor]);
+    gensor->ginfo_ = &(infos[gensor]);
 }
 /*
 
@@ -1230,7 +1230,6 @@ bool TGraph::isValid() {
         if (!any_loss) {
             _INFO("Invalid TGraph,no training loss node found, did you forget to set F_LOSS?\n\n");
         }
-
     }
 
     return true;
@@ -1581,7 +1580,7 @@ int Fish::jToGraph(void* ctx_, bool isBuild, int flag) {
     JConfig js(config.jBackBone);
     assert(js.Valid());
     string tmpJPath = "./log/_koifish_jToGraph_.json";
-    J_dump(tmpJPath, js.js);
+    jDump(tmpJPath, js.js);
     _INFO("[Model] jToGraph@\"%s\" ", tmpJPath.c_str());
 
     string sRoot = "model";  //  prefix = dad.empty() ? nam_ : dad + "." + nam_;
@@ -1595,7 +1594,12 @@ int Fish::jToGraph(void* ctx_, bool isBuild, int flag) {
             continue;
         backbons.push_back(n);
     }
-    assert(backbons.size() == 2 * L + 3);
+    if (isModel({NTP_QWEN38_STRATA})) {
+        assert(backbons.size() == 2);
+    } else {
+        assert(backbons.size() == 2 * L + 3);
+    }
+
     // RLScheduling
     RLS_BP* hRLS = hEDS->GetScheduler<RLS_BP>();
 

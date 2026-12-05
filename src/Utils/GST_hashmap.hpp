@@ -13,7 +13,6 @@
 #include <string>
 #include <tuple>
 #include <typeindex>
-#include <typeinfo>
 #include <vector>
 
 #include "../g_float.hpp"
@@ -27,6 +26,7 @@
 #include "../Utils/parallel_hashmap/phmap.h"
 
 #define MAP_ phmap::flat_hash_map
+
 //   generally much faster than std::unordered_set, but it is not safer
 #define UNORDER_SET_ phmap::flat_hash_set   
 

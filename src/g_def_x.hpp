@@ -17,6 +17,7 @@
 #define KOIFISH_MAX_PROBE_LEN 5120
 #define KOIFISH_MOST_PROBE_TI 32
 #define KOIFISH_LITE_CHAT_LIMIT 1024
+#define KOIFISH_CHAT_LIMIT64 65536
 
 #define KOIFISH_OK 0x0
 //  ERR code of exit
@@ -127,6 +128,8 @@
 
 #define NOT_IMPLEMENTED throw std::logic_error(std::string("Not implemented in ") + __func__ + " at " __FILE__ ":" + std::to_string(__LINE__))
 
+#define NEED_SOME_REFACTOR throw std::logic_error(std::string("Need some refactor ") + __func__ + " at " __FILE__ ":" + std::to_string(__LINE__))
+
 #ifndef NDEBUG
 #define nout printf
 #define INSPECT_THIS INSPECT inspect(this);
@@ -147,3 +150,40 @@
 #define DEBUG_HERE ((void)0);
 #define DEBUG_MARKER(msg) ((void)0);
 #endif
+
+enum MODEL_ARCH {
+    _X_,
+    //  next-token prediction(autoregressive transformer with causal attention)
+    NLP_GPT2,
+    NLP_GPT2_char,
+    NLP_LLAMA,
+    NLP_BITNET,
+    NLP_MISTRAL,
+    NLP_MAMBA,
+
+    NTP_QWEN2,
+    NTP_QWEN3,
+    NTP_QWEN38_STRATA,
+    NTP_DEEPSEEK,
+
+    NTP_GUPPY,  // Need redesign after 20260715
+
+    NLP_MOE,  //???
+
+    // Decision Model
+    DECISION_MAISUI,
+
+    // Time Series
+    TIME_MAKOU,
+
+    // MASK Diffusion language model
+    MD_QWEN,  // MASK Diffusion model(QWEN structure with bidirectional attention)
+    MD_AR_QWEN,
+    // NLP_SCORE_char,
+
+    IMAGE_SCORE_,
+
+    VIDEO_SCORE,
+
+    SAM_
+};

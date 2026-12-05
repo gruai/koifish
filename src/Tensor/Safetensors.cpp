@@ -33,7 +33,7 @@ bool K_SafeTensors::initJS(int flag) {
         if (!tensors.at(config_key_, tensor))  // may has no "__koifish__config__"
             return false;
 
-        size_t start = tensor->data_offsets[0], end = tensor->data_offsets[1];
+        size_t start = tensor->data_offsets_[0], end = tensor->data_offsets_[1];
         // assert(end<nbytes);
         std::vector<uint8_t> msgpack = {databuffer + start, databuffer + end};
         size_t sz                    = msgpack.size();
@@ -53,12 +53,12 @@ void K_SafeTensors::insertJS(const JSON& js, size_t dst_offset, int flag) {
     jsConfig        = js;
     hGTensor tensor = std::make_shared<GTensor>();
     strcpy(tensor->name, config_key_.c_str());
-    tensor->hFish           = hFish;
-    tensor->msgpack         = J_to_msgpack(js);        // JSON::to_msgpack(js);
+    tensor->hFish_           = hFish;
+    tensor->msgpack_         = J_to_msgpack(js);        // JSON::to_msgpack(js);
     tensor->type            = typNUMBER::U8;           // dtype::kUINT8;
-    size_t sz               = tensor->msgpack.size();  // storage.size();
-    tensor->data_offsets[0] = dst_offset;
-    tensor->data_offsets[1] = dst_offset + sz;
+    size_t sz               = tensor->msgpack_.size();  // storage.size();
+    tensor->data_offsets_[0] = dst_offset;
+    tensor->data_offsets_[1] = dst_offset + sz;
     tensor->shape           = {(int)sz};
     tensors.insert(config_key_, tensor);
 
@@ -73,8 +73,8 @@ int K_SafeTensors::loadJS(hGTensor tensor, const uint8_t* bytes_ptr, size_t byte
     }
     size_t offset_start = static_cast<size_t>(jdesc.at("data_offsets")[0]);  // 1544148992
     size_t offset_end   = static_cast<size_t>(jdesc.at("data_offsets")[1]);  // 1545276932*/
-    size_t offset_start = tensor->data_offsets[0];
-    size_t offset_end   = tensor->data_offsets[1];
+    size_t offset_start = tensor->data_offsets_[0];
+    size_t offset_end   = tensor->data_offsets_[1];
     if (offset_start < 0 || offset_end <= offset_start || offset_end > bytes_size) {
         std::cerr << "bad offsets" << std::endl;
         return -1;

@@ -605,7 +605,7 @@ int DownloadGGUF(CSTRING& kRepo, std::vector<std::string>&paths, CSTRING& quant,
             break;
         }
 
-        std::printf("ModelScope: %s/models/%s (%s), %d threads x %d MB chunks\n", www.c_str(), kRepo.c_str(), quant.c_str(), threads, chunkMb);
+        std::printf("ModelScope@\"%s/models/%s\" (%s), %d threads x %d MB chunks\n", www.c_str(), kRepo.c_str(), quant.c_str(), threads, chunkMb);
         auto meta = fetch_meta(www, kRepo);
 
         // free disk space for files not started yet (a half-done file's space was checked when it was started)

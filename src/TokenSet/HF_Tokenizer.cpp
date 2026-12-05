@@ -12,13 +12,12 @@
 #include <iostream>
 #include <memory>
 #include <mutex>
-#include <set>
 #include <sstream>
 #include <string>
 #include <utility>  // for std::pair
 #include <vector>
 
-#include "../Shoal/gLLM.hpp"
+#include "../Shoal/Fish.hpp"
 #include "../Utils/GST_hashmap.hpp"
 #include "../Utils/oniguruma/src/oniguruma.h"
 #include "../Utils/utf8proc/utf8proc.h"
@@ -1179,8 +1178,8 @@ struct HF_Tokenizer::Impl {
     TOKEN_Special special_tokens_;
     std::shared_ptr<ClsOnigRegex> added_tokens_regex_;
     std::vector<AddedToken> added_tokens_;
-    std::string chat_template_;
-    std::shared_ptr<jinja::Template> jinja_template_;
+    // std::string chat_template_;
+    // std::shared_ptr<jinja::Template> jinja_template_;
 
     std::vector<int> encode(const HF_Tokenizer* public_api, const std::string& text, bool add_special_tokens) const {
         if (text.empty())
@@ -1601,16 +1600,12 @@ HF_Tokenizer::HF_Tokenizer(Fish* dolphin, int flag) : impl_(std::make_unique<Imp
     bool isInit = false;
     if (config.model.isLoadCard()) {
     }
-    string pathTokenJson = dolphin->config.model.sTokenJsonPath;
-    if (pathTokenJson.empty()) {
-        _WARN("[HF_Tokenizer] empty path of TokenJson!\n");
-        vocab.clear();
-    }
-    // isInit = InitFromFiles(dolphin, flag);
-    // if (!isInit) {
-    //     _WARN("[HF_Tokenizer] failed to load \"%s\"!\n", pathTokenJson.c_str());
+    // string pathTokenJson = dolphin->config.model.sTokenJsonPath;
+    // if (pathTokenJson.empty()) {
+    //     _WARN("[HF_Tokenizer] empty path of TokenJson!\n");
     //     vocab.clear();
     // }
+
     if (dolphin->isModel({MD_QWEN, MD_AR_QWEN})) {
     }
 }
@@ -1621,6 +1616,7 @@ bool HF_Tokenizer::InitVocab(CSTRING& path, int flag) {
         _WARN("[HF_Tokenizer] vocab is empty! @\"%s\"\n", path.c_str());
         return false;
     }
+    // should merge to GTokenizer::CheckSpecialTokens
     S.bos = bos_token_id();
     S.eos = eos_token_id();
     S.unk = unk_token_id();
@@ -1629,7 +1625,6 @@ bool HF_Tokenizer::InitVocab(CSTRING& path, int flag) {
     // cls_id  = jKV(jVocab, {cls_token}, cls_id);
     // mask_id = jKV(jVocab, {mask_token}, mask_id);
 
-    // _INFO("[HF_Tokenizer] nVocab=%d %s special=%ld @\"%s\"\n", nV, S.Dump(0x0).c_str(), special_tokens.size(), pathTokenJson.c_str());
 
     return nV > 0;
 }
@@ -1690,33 +1685,6 @@ int HF_Tokenizer::bos_token_id() const { return impl_->special_tokens_.bos; }
 int HF_Tokenizer::eos_token_id() const { return impl_->special_tokens_.eos; }
 int HF_Tokenizer::unk_token_id() const { return impl_->special_tokens_.unk; }
 
-void HF_Tokenizer::set_chat_template(const std::string& t) {
-    impl_->chat_template_  = t;
-    impl_->jinja_template_ = std::make_shared<jinja::Template>(t);
-}
-std::string HF_Tokenizer::apply_chat_template(const ChatMessages& msgs, bool add_gen) const {
-    if (!impl_->jinja_template_)
-        return "";
-    json j_msgs = json::array();
-    for (const auto& m : msgs) j_msgs.push_back({{"role", m.first}, {"content", m.second}});
-    json extra         = json::object();
-    extra["bos_token"] = id_to_token(impl_->special_tokens_.bos);
-    extra["eos_token"] = id_to_token(impl_->special_tokens_.eos);
-    return impl_->jinja_template_->apply_chat_template(j_msgs, add_gen, json::array(), extra);
-}
-
-std::string HF_Tokenizer::apply_chat_template(const std::string& json_str, bool add_generation_prompt) const {
-    if (!impl_->jinja_template_)
-        return "";
-    auto j_msgs = json::parse(json_str);
-    if (!j_msgs.is_array())
-        return "";
-    json extra         = json::object();
-    extra["bos_token"] = id_to_token(impl_->special_tokens_.bos);
-    extra["eos_token"] = id_to_token(impl_->special_tokens_.eos);
-    return impl_->jinja_template_->apply_chat_template(j_msgs, add_generation_prompt, json::array(), extra);
-}
-
 bool HF_Tokenizer::load_from_json_str(const std::string& json_str) {
     auto j = json::parse(json_str);
     if (j.is_null())
@@ -1747,8 +1715,11 @@ std::shared_ptr<HF_Tokenizer> AutoTokenizer::from_pretrained(const std::string& 
         std::stringstream ss_jc;
         ss_jc << fc.rdbuf();
         json jc = json::parse(ss_jc.str());
-        if (jc.contains("chat_template"))
-            tok->set_chat_template(jc["chat_template"].get<std::string>());
+        if (jc.contains("chat_template")){
+            assert(0);
+            // tok->SetJinja(nullptr, jc["chat_template"].get<std::string>(), 0x0);
+        }
+            
         clean_up_spaces       = jc.value("clean_up_tokenization_spaces", false);
         j["config_overrides"] = jc;
     }

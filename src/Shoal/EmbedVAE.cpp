@@ -128,7 +128,7 @@ bool TokenEmbed::Build(int flag) {
     quant_params.Init4Neuron(name, hFish->config.jQuant, this);
     quant_params.spMost = w->shape;
     hQuant              = GeQuant::MakeInstance(this, name, quant_params, {this}, 0x0);  //  {Q.w,proj_cat.w}
-    w->hQuant           = hQuant;                                                        // hack for isWMAT() check
+    w->hQuant_           = hQuant;                                                        // hack for isWMAT() check
     // hFish->InitGensor(ctx,name+".batch",out,false);
 
     return true;

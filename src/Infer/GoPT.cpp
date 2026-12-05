@@ -5,7 +5,7 @@
  *  \brief Generate some nonsense on Prompt
  *  \author Yingshi Chen
  */
-#include "GoPT.hpp"
+#include "./GoPT.hpp"
 
 #include <filesystem>
 #include <iostream>
@@ -13,10 +13,8 @@
 
 #include "../Device/Pipe.hpp"
 #include "../Shoal/gLLM.hpp"
-#include "../Utils/GST_Application.hpp"
 #include "../Utils/GST_rander.hpp"
 #include "Optimizer.hpp"
-#include "gLLM.hpp"
 
 namespace fs = std::filesystem;
 /**
@@ -168,12 +166,14 @@ int fish_1(CLI_params& config) {
 hGENERATOR GeneratOnPrompt::MakeInstance(hDataToken coral, arrHWIKI& wikis, Fish* fish_0, int flag) {
     hGENERATOR gopt = nullptr;
 
-    switch (fish_0->config.ChatMode()) {
+    switch (fish_0->config.chat_sampler->mode) {
         case CHATML_ASSIST:
         case CHATML_THINK: {
             if (fish_0->isModel({MD_QWEN, MD_AR_QWEN})) {  // GOPT_Diffusion,GeneratOnPrompt
                 gopt = std::make_shared<GOPT_Diffusion>(coral, wikis, fish_0, 0x0);
                 // gopt = std::make_shared<GeneratOnPrompt>(nullptr, wikis, fish_0, 0x0);
+            } else if (fish_0->isModel({NTP_QWEN38_STRATA})) {  // GOPT_Diffusion,GeneratOnPrompt
+                gopt = std::make_shared<GOPT_strata>(coral, wikis, fish_0, 0x0);
             } else
                 gopt = std::make_shared<GeneratOnPrompt>(coral, wikis, fish_0, 0x0);
 
@@ -192,7 +192,7 @@ hGENERATOR GeneratOnPrompt::MakeInstance(hDataToken coral, arrHWIKI& wikis, Fish
         default:
             NOT_IMPLEMENTED;
     }
-
+    gopt->Dump(0x0);
     // wiki->Decode(embd_inp,0,0x0);
     // wiki->Answer(embd_inp);      //only for debug
     return gopt;
@@ -243,7 +243,7 @@ void GeneratOnPrompt::Clear() {
 // only for debug
 GeneratOnPrompt::GeneratOnPrompt(hDataToken coral, arrHWIKI& wiki_, Fish* hG_, int flag) : config(hG_->config), fish_0(hG_), wikis(wiki_) {
     if (fish_0 != nullptr) {
-        samp_params = config.chat_sampler;
+        samp_params = *(config.chat_sampler);
         switch (samp_params.tpZhuomo) {
             case CHAT_SAMPLER::MD_DILATE:
                 fResult = "./output/gopt/dilate_";
@@ -295,6 +295,13 @@ GeneratOnPrompt::GeneratOnPrompt(hDataToken coral, arrHWIKI& wiki_, Fish* hG_, i
         wiki0 = wikis[0];
 }
 
+void GeneratOnPrompt::Dump(int type, int flag) {
+    _INFO("\n======== GeneratOnPrompt\n");
+
+    samp_params.Dump(type);
+    _INFO("======== \n");
+}
+
 void GeneratOnPrompt::InitRandomState(int rng_state, int flag) {
     // rng_state = 20251021;
     rand_coin.Init(rng_state);
@@ -313,19 +320,17 @@ void GeneratOnPrompt::OnPrompt(int iter, hBATCH hB, int flag) {
         hBatch = hB;
 
     int num_prompt_tokens = 0;
+    hBatch->BeforeCollate(iter);
     if (!some_prompts.empty()) {
         hBatch->FillPrompt(fish_0, some_prompts, some_answers, 0);  //  [19, 48, 57, 58, 59,  2, 16, 48, 59, 48, 65, 44, 53, 11,  1, 15]
     } else {                                                        // hBatch is filled in other place (like SAMP_JEV::ToTokens
     }
     int nFill = hBatch->nTokens(BATCH_INPUT::F_PROMPT_LEN);
-    // if (fish_0->arrPicker.size() == 1)
-    //     fish_0->arrPicker[0]->idf = nFill - 1;
-
     tokens.clear();
     tokens = hBatch->curTokens(BATCH_INPUT::F_IGNORE_PAD);
     assert(!tokens.empty());
     if (some_prompts.empty()) {
-        string a = tsChat->hDict->Decode(tokens);
+        string a = tsChat->hDict->Decode(tokens, true);
         _INFO("\n[PROMPT] %d=\"%s\"", iter, a.c_str());
     }
     if (fish_0->isAtPhase(P_CHAT_N)) {
@@ -564,38 +569,23 @@ void GeneratOnPrompt::SampFromLogits(int step, int flag) {
     arrQu.clear();
     for (auto hLogit : candLogit) {
         int n_vocab = fish_1 == nullptr ? wiki0->n_vocab : fish_1->nClass();
-        if (samp_params.temperature == 0.0f || samp_params.top_k == 1) {
+        if (samp_params.temperature_ == 0.0f || samp_params.top_k == 1) {
             assert(0);
             // return sample_argmax(n_vocab, hLogit->logits);
         }
 
         hLogit->TopK(nCanTopK);
-        hLogit->UpdateProbability(samp_params);
+        //  It( P/temperature_) is the usual order in Hugging Face Transformers. High T gives more diversity, but also lets in more weak tokens.
+        hLogit->UpdateProbability(samp_params);  //
         float prob_sum = hLogit->TopP(samp_params.top_p, nCanTopK);
-        hLogit->Qu_FlipCoin(tokenizer);
+        // hLogit->T_coin = rand_coin.NextFloat_01();
+        hLogit->Qu_FlipCoin(tokenizer, rand_coin);
         arrQu.push_back(hLogit->qu);
     }
 }
-/*
-int OnEOS(hFISH fish, std::string  cur_answer, int flag = 0x0) {
-    hChater gopt = fish->GetGenerator();
-    double elapsed_s = (double)(GST_ms() - start_time) / 1000.0;
-    double tps       = (gopt->generated_tokens > 0 && elapsed_s > 0) ? (gopt->generated_tokens - 1) / elapsed_s : 0.0;
-    _INFO("\n%s[%.2f tk/s, %d tokens in %.2fs(qkv=%.3fs ffn=%.3fs PreLogits=%.3fs X=%.3fs)]%s\n===================================\n", COLOR_GREEN, tps,
-          generated_tokens - 1, elapsed_s, SUM::tQKV_forw / 1.0e6, SUM::tFFN / 1.0e6, SUM::tPreLogits / 1.0e6, SUM::tX1 / 1.0e6, COLOR_RESET);
 
-    cur_answer += "\t\t" + SUM::sQuantInfo;
-    STR2FILE("chat.csv", cur_answer, std::ofstream::out);
-
-
-    _INFO("[MEMORY] %s\t%s\n", SUM::GPU_Info(0x0).c_str(), SUM::CPU_Info(0x0).c_str());
-    _INFO("\t quant=%s\t DEBUG_switch={generate=%d %d} QKV=%d FFN=%d\n", SUM::sQuantInfo.c_str(), DEBUG.verGenerate, DEBUG.T_cuQK, DEBUG.verInferQKV,
-          DEBUG.verInferFFN);
-    _INFO("\n");  // next turn
-    return 0x0;
-}*/
 void GeneratOnPrompt::AfterSample(int iter, double x, bool isLast, int flag) {
-    double tps = (generated_tokens > 0 && tSample > 0) ? (generated_tokens - 1) / tSample : 0.0;
+    double tps = (generated_tokens > 0 && tSample_ > 0) ? (generated_tokens - 1) / tSample_ : 0.0;
 
     hSAMP samp = curSamps.empty() ? nullptr : curSamps[0];
     // _INFO("\n%s[%.2f tk/s, %d tokens in %.2fs(qkv=%.3fs ffn=%.3fs PreLgits=%.3fs X=%.3fs)]%s\n===================================\n", COLOR_GREEN, tps,
@@ -609,7 +599,7 @@ void GeneratOnPrompt::AfterSample(int iter, double x, bool isLast, int flag) {
             if (samp->sLabel == cur_answer) {
                 nMatch++;
             }
-            a += _sLOG("\tlable=\"%s\"\ttime=(%.2g,%.1g)\n", samp->sLabel.c_str(), tPrefill, tSample);
+            a += _sLOG("\tlable=\"%s\"\ttime=(%.2g,%.3g)\n", samp->sLabel.c_str(), tPrefill_, tSample_);
             // "\tlable=\"" + samp->sLabel + "\"\ttime=(" + std::to_string(tPrefill) + "," + std::to_string(tSample) + ")\n";
         }
         a += cur_answer;
@@ -629,6 +619,7 @@ void GeneratOnPrompt::AfterSample(int iter, double x, bool isLast, int flag) {
         std::filesystem::copy_file(path, "./output/gopt/gopt__.txt", std::filesystem::copy_options::overwrite_existing);  // for test_lite.py
         double accu = nMatch * 1.0 / iter;
         string a    = _sLOG("\n Accuracy=%g(%d/%d)", accu, nMatch, iter);
+        _HILIGHT("\n \xF0\x9F\x93\x8A Accuracy=%g(%d/%d) \xF0\x9F\x93\x8A", accu, nMatch, iter);
         STR2FILE(path, a, std::ofstream::app);
     }
     fflush(stdout);
@@ -640,7 +631,7 @@ TOKEN_ID GeneratOnPrompt::Sample(hBATCH hBatch, bool is_resampling) {
     }
     assert(arrQu.size() == 1);
     auto& qu = arrQu[0];
-    avgConfi += qu.confi;
+    avgConfi_ += qu.confi;
     hBatch->SetToken(qu.posOfTarget, 0, 0, 0, qu.token);
 
     return qu.token;
@@ -653,7 +644,8 @@ GOPT_Diffusion::GOPT_Diffusion(hDataToken coral, arrHWIKI& wikis_, Fish* hG_, in
 
 //  The probability vector must be in the same order as the categories
 void LogitsInfo::TopK(int k, int flag) {
-    Select(k, SORT_BY::BY_ID);
+    SelectBy(k, SORT_BY::BY_VALUE);
+    // SelectBy(k, SORT_BY::BY_ID);
     int i = 0;
     for (auto k : _picks) {
         assert(k >= 0 && k < dim);
@@ -663,7 +655,7 @@ void LogitsInfo::TopK(int k, int flag) {
     }
 }
 
-int TOPK_heap::Select(int nPick, SORT_BY sort, int flag) {
+int TOPK_heap::SelectBy(int nPick, SORT_BY sort, int flag) {
     assert(nPick <= dim);
     _picks.clear();
     for (int i = 0; i < dim; ++i) {
@@ -725,8 +717,8 @@ LogitsInfo::LogitsInfo(CSTRING& nam_, CSTRING& sN, int n0, FEAT_TYPE tpF, int fl
 }
 
 LogitsInfo::LogitsInfo(int id, const Fish* hG_, hGTensor hClsLogits_, float T_x_, int flag) {
-    ver         = 1;  //  0,  1
-    T_coin      = T_x_;
+    ver_        = 1;  //  0,  1
+    // T_coin      = T_x_;
     tid         = id;
     posInBatch  = id;
     int n_vocab = hG_->nClass();
@@ -745,17 +737,26 @@ LogitsInfo::LogitsInfo(int id, const Fish* hG_, hGTensor hClsLogits_, float T_x_
     return;
 }
 
-// should after softmax(in SampFromLogits), each logits is actually Probability
+/*
+    keeps the smallest set of highest-probability tokens whose cumulative probability reaches p
+    1. common settings are more like k = 20–100, or no top-k at all. Then, top-p does real work.
+    2. Untruncated sampling stays inside the top-p set for 100 tokens is 0.95¹⁰⁰ ≈ 0.6%
+    3. logits → temperature → top_k (prefix slice) → top_p (cumsum prefix) → renormalize → sample
+    4. should after softmax(in SampFromLogits), each logits is actually Probability
+
+*/
 float LogitsInfo::TopP(float top_p, int nCanTopK, int flag) {
     assert(top_p > 0.0f);
     if (top_p >= 1.0) {  // no need do top_P
         return 1.0;
     }
-    if (ver == 0)
-        SortPair(nCanTopK);
+
     float cumulative_prob = 0.0f;
     int last_idx          = nCanTopK - 1;
     for (int i = 0; i < nCanTopK; i++) {
+        if (i > 0) {
+            assert(logits[i] <= logits[i - 1]);
+        }
         cumulative_prob += float(logits[i]);
         if (cumulative_prob > top_p) {
             last_idx = i;
@@ -778,7 +779,7 @@ void LogitsInfo::UpdateProbability(const CHAT_SAMPLER& samp_params, int flag) {
         float logit_1 = a - maxLogit;
         if (false)
             logit_1 -= presence_penalty;
-        float prob = expf((logit_1) / samp_params.temperature);  // Temperature modifies the logits, not the probabilities.
+        float prob = expf((logit_1) / samp_params.temperature_);  // Temperature modifies the logits, not the probabilities.
 
         logits[i++] = prob;
         prob_sum += prob;
@@ -795,14 +796,16 @@ void LogitsInfo::Dump(int type, int flag) const {
             break;
     }
 }
-//  The probability vector must be in the same order as the categories
-int LogitsInfo::Qu_FlipCoin(hTokenizer tokenizer, int flag) {
+
+//  Inverse transform
+int LogitsInfo::Qu_FlipCoin(hTokenizer tokenizer, GRander& rander, int flag) {
     float prob_sum = 0.0;
     int nPick = _picks.size(), pos = nPick - 1;
     for (int i = 0; i < nPick; i++) {
         assert(isValidF(logits[i]));
         prob_sum += logits[i];
     }
+    float T_coin = rander.NextFloat_01();
     float cdf = 0.0f, coin = T_coin * prob_sum;  //  0.00294704828
     assert(coin > 0.0);
 
@@ -818,35 +821,10 @@ int LogitsInfo::Qu_FlipCoin(hTokenizer tokenizer, int flag) {
     qu.confi       = logits[pos];
     qu.posOfTarget = posOfTarget;
     qu.word        = tokenizer->decode_one(0, qu.token);
+    if (qu.word.empty()) {  // special symbols like
+    }
     return qu.token;
 }
-
-void GeneratOnPrompt::TopK(int idx, int flag) {}
-/**
- *  Deprecated
-TOKEN_ID GeneratOnPrompt::Sample_cpu(int idx, bool isSorted) {
-    TOKEN_ID id = 0;
-    for (auto hLogit : candLogit) {
-        int n_vocab = fish_1 == nullptr ? wiki0->n_vocab : fish_1->nClass();
-        if (samp_params.temperature == 0.0f || samp_params.top_k == 1) {
-            return sample_argmax(n_vocab, hLogit->logits);
-        }
-
-        // nCanTopK = (samp_params.top_k < n_vocab) ? samp_params.top_k : n_vocab;
-        if (isSorted) {
-        } else {
-            hLogit->TopK(nCanTopK);
-            // floatLogits max_logit = cpuLogits.logits[0];  // Ch probindex[0].prob;
-        }
-        hLogit->UpdateProbability(samp_params);
-
-        float prob_sum = hLogit->TopP(samp_params.top_p, nCanTopK);
-
-        hLogit->Qu_FlipCoin();
-        id = hLogit->qu;
-    }
-    return id;
-} */
 
 void GeneratOnPrompt::OnAntiPrompt(int flag) {
     /*if (!params.antiprompt.empty())
@@ -951,8 +929,8 @@ int GeneratOnPrompt::Generate_v0(int nJob, int flag) {
     GST_TIC(tic);
     hSAMP samp = (dialogs == nullptr || dialogs->empty()) ? nullptr : dialogs->SampAt(0);
     output_tokens.clear();
-    delta_max   = 0;
-    delta_a     = 0;
+    delta_max_  = 0;
+    delta_a_    = 0;
     string info = "only fish", sTok;
     if (wiki0 != nullptr) {
         info = wiki0->teach == WIKI::_OFF ? "only fish" : "WIKI";
@@ -1014,7 +992,7 @@ int GeneratOnPrompt::Generate_v0(int nJob, int flag) {
         }
     }
 
-    _INFO("\n delta=%.3g(%.3g) T=%gs --------------->\n", delta_max, delta_a / n_predict, GST_TOC(tic));
+    _INFO("\n delta=%.3g(%.3g) T=%gs --------------->\n", delta_max_, delta_a_ / n_predict, GST_TOC(tic));
     return 0x0;
 }
 
@@ -1115,18 +1093,22 @@ int Fish::Chat(int iter, int flag) {
     }
     start_time = GST_ms();
     SUM::tX1 = 0.0, SUM::tQKV_forw = 0.0, SUM::tFFN = 0.0, SUM::tPreLogits = 0.0;
-    gopt->generated_tokens = 0;
+    // gopt->generated_tokens = 0;
+    gopt_->BeforeGenerate();
     while (true) {
         eval = Evaluate({}, DL_BATCH_UPATE::BATCHofEMBED);
         gopt->OnLogits(nullptr, nullptr);
         hBatch->tok_pos++;
         // _INFO(" %d[%d->%d]", pos, token, next), fflush(stdout);
-        token = gopt->Sample(hBatch);  // 3347
+        token = gopt->Sample(hBatch);  // 2753
         gopt->generated_tokens++;
         if (token == tokenizer->S.eos || hBatch->tok_pos >= seq_len) {  //  stop generation if get EOS token
             if (hBatch->tok_pos >= seq_len) {
-                if (outer_phase == P_TRAIN)
+                if (outer_phase == P_TRAIN) {
+                    gopt->DisplayAnswer(gopt->cur_answer, 0x0);
                     return 0x0;
+                }
+
                 _WARN("%scontext window full!%s\t", COLOR_YELLOW, COLOR_RESET);
             }
             /*double elapsed_s = (double)(GST_ms() - start_time) / 1000.0;
@@ -1141,13 +1123,17 @@ int Fish::Chat(int iter, int flag) {
             break;
         }
         hBatch->SetToken(hBatch->tok_pos, 0, 0, 0, token);
-        if (token != tokenizer->S.eos)
-            gopt->cur_answer += tokenizer->T2STR(token);
+        if (token != tokenizer->S.eos) {
+            string a = tokenizer->T2STR(token);
+            if (a.empty())
+                break;
+            gopt->cur_answer += a;
+        }
 
         /*static int in_thinking_section = 0;
         static int in_bold_section     = 0;
         if (hBatch->tok_pos == num_prompt_tokens) {                     // first token of the response
-            in_thinking_section = config.chat_sampler.enable_thinking;  // reset thinking state
+            in_thinking_section = config.chat_sampler->enable_thinking;  // reset thinking state
             in_bold_section     = 0;                                    // reset bold state
             if (in_thinking_section) {
                 _INFO(COLOR_YELLOW);
@@ -1186,6 +1172,7 @@ int Fish::Chat(int iter, int flag) {
 
         fflush(stdout);*/
     }
+    // G_Rtrim(gopt->cur_answer);
     double tSample = (double)(GST_ms() - start_time) / 1000.0;
     gopt->DisplayAnswer(gopt->cur_answer, 0x0);
     gopt->AfterSample(iter, tSample);
@@ -1194,7 +1181,7 @@ int Fish::Chat(int iter, int flag) {
 }
 
 void GeneratOnPrompt::DisplayAnswer(const std::string& answer, int flag) {
-    int in_thinking_section = config.chat_sampler.enable_thinking;  // reset thinking state
+    int in_thinking_section = config.chat_sampler->enable_thinking;  // reset thinking state
     int in_bold_section = 0, len = answer.size();
 
     if (in_thinking_section) {
@@ -1226,7 +1213,7 @@ void GeneratOnPrompt::DisplayAnswer(const std::string& answer, int flag) {
             current++;
         }
     }
-    _INFO("\tconfi=%g", avgConfi / generated_tokens);
+    _INFO("\tconfi=%g", avgConfi_ / generated_tokens);
     fflush(stdout);
 }
 
@@ -1315,5 +1302,9 @@ std::vector<hWIKI> WIKI::MakeInstance(const std::string nam_, struct CLI_params&
 
 void GeneratOnPrompt::BeforeGenerate(int flag) {
     generated_tokens = 0;
-    avgConfi         = 0.0;
+    avgConfi_        = 0.0;
+}
+
+GOPT_strata::GOPT_strata(hDataToken coral, arrHWIKI& wikis_, Fish* hG_, int flag) : GeneratOnPrompt(coral, wikis_, hG_, flag) {
+    auto hToken = hG_->GetTokenizer();
 }

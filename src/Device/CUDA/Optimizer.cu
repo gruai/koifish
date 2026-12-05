@@ -712,7 +712,7 @@ void Optimizer::InitOnCUDA(int flag) {
 
     int C      = _fish->config.nEmbed();  // num_slices = 1,
     size_t off = 0;
-    for (auto tensor : opt_ps) {
+    for (auto tensor : opt_ps_) {
         size_t nP = tensor->size();  //, grid_size = CEIL_DIV(nP, 512);
         auto& im  = _fish->GetGensorInfo(tensor);
         if (tpGD == SGD_HYBRID) {
@@ -829,7 +829,7 @@ OPT_STATUS OPT_Adam::UpdateTensorParam(hGTensor hP, floatX* gX, float clip) {
 #endif
 #ifdef __USE_CUDA__
     if (hP->Dogleg(0x0) != KOIFISH_OK)
-        return status;
+        return status_;
     grad_norm = hP->gnorm;
     // UpdateTensorParam_cuda(hP, this, grad_norm, 0x0);
 

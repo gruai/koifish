@@ -369,8 +369,8 @@ int SLP::Forw(hGTensor rhs_0, hGTensor lhs_, hGTensor toGelu, Relu* hRelu, int f
                 // tRhs->Print("axb", 0, -1, OC);
                 break;
         }
-        if (w->hQuant != nullptr) {
-            w->hQuant->AfterActivation(this);
+        if (w->hQuant_ != nullptr) {
+            w->hQuant_->AfterActivation(this);
         }
         // if (hRelu != nullptr) {
         //     // w->Print("ffn.w", 0, dump_flag);
@@ -431,7 +431,7 @@ int SLP::BackOnCompression(hGTensor delta, hGTensor inp, hGTensor deltaIn, hGTen
         w->BeforeBackward(szBuf, true);
         floatX* wX          = w->GetDataX();
         float *dbias_buffer = (float*)((char*)GTensor::buff + szBuf), sW, beta = isAccumuDelta ? 1.0f : 0.0f;
-        if (w->hQuant != nullptr) {
+        if (w->hQuant_ != nullptr) {
             DEBUG_HERE;
         }
         // bool isUpdateW0 = true;
@@ -540,7 +540,7 @@ int SLP::Back(hGTensor delta, hGTensor inp, hGTensor deltaIn, hGTensor to_gelu, 
         if (isFixWeight) {
         } else {
             if (w->gama_param != nullptr) {
-                TASKA_quant<floatX> tasq(w.get(), w->hQuant, main_stream);
+                TASKA_quant<floatX> tasq(w.get(), w->hQuant_, main_stream);
                 GamaBack_v0(tasq, inp, deltaIn, wX, ToG(w), B, 0x0);
                 //
                 // CU_GamaBack<floatX><<<tasq.grid3, tasq.block3, tasq.smem, tasq.stream>>>(tasq, ToX(inp), ToX(deltaIn), wX, gW, (int)B, 0x0);  // 3072->1024
@@ -856,7 +856,7 @@ hGTensor Head4Token::cuInfer_1(hGTensor inp_, int flag) {
         SUM::GPU_TIME(SUM::tPreLogits, now);
         preLogits->Print("logits", 0, dump_flag, nCls);
     }
-    if (hFish->config.chat_sampler.isSampleCPU)
+    if (hFish->config.chat_sampler->isSampleCPU)
         preLogits->SerialGamaData("", nullptr, true, szMost);
     else {
         ;  // preLogits->Print("preLogits",0, -1);

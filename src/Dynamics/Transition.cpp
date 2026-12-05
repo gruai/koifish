@@ -15,7 +15,7 @@
  * signal_noise_ratio based token planner
  */
 TPLAN_PUMA::TPLAN_PUMA(const std::string& nam_, Fish* hFish, std::shared_ptr<BATCH_INPUT> _hB, int flag)
-    : TOKEN_Planner(nam_ + "_puma", hFish->config.chat_sampler, -1, _hB->ldT, flag) {
+    : TOKEN_Planner(nam_ + "_puma", *(hFish->config.chat_sampler), -1, _hB->ldT, flag) {
     int seed    = hFish->config.XI.mask_seed;
     hMaskRander = std::make_shared<GRanderTorch>(seed);
     fNoise      = new float[_hB->nMostSample * samp_len]();

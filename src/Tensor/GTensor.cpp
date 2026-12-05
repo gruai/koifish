@@ -32,7 +32,7 @@ float GTensor::rLARS(float s0, float T_lars, int flag) {
     return r;
 }
 
-GTensor::GTensor(Fish* hFis_, SHAPE shape_, typNUMBER tpD_, bool isX, int flag) : hFish(hFis_), flags(flag) { ReShape(shape_, tpD_, flag); }
+GTensor::GTensor(Fish* hFis_, SHAPE shape_, typNUMBER tpD_, bool isX, int flag) : hFish_(hFis_), flags(flag) { ReShape(shape_, tpD_, flag); }
 
 hGTensor GT(SHAPE shape_, void* src, typNUMBER tpD_, int flag, SourceLocation where) {
     hGTensor t = std::make_shared<GTensor>(nullptr, shape_, tpD_, true, 0x0);
@@ -136,7 +136,7 @@ size_t GTensor::Offset(int i0, int i1, int i2, int i3, int flag) const {
     // for (int i = 2; i < N_DIMS; i++) {
     //     nb[i] = nb[i - 1] * ne[i - 1];
     // }
-    assert(off < szData);
+    assert(off < szData_);
     return off;
 }
 
@@ -144,8 +144,8 @@ bool GTensor::Shrink(int nKeep, int no_dim, int flag) {
     assert(!BIT_TEST(flags, F_GPU) && !BIT_TEST(flags, F_MMAP));
     assert(nKeep < ne[0]);
     int n234 = ne[1] * ne[2] * ne[3];
-    assert(szData * nKeep % ne[0] == 0);
-    size_t szNew   = szData * nKeep / ne[0];
+    assert(szData_ * nKeep % ne[0] == 0);
+    size_t szNew   = szData_ * nKeep / ne[0];
     void* data_new = new char[szNew]();
     double nBit    = BitPE(type);
     size_t sz1     = nKeep * nBit / 8;
@@ -156,7 +156,7 @@ bool GTensor::Shrink(int nKeep, int no_dim, int flag) {
 
     FREE_a(data);
     ne[0] = nKeep, shape[0] = nKeep;
-    szData = szNew;
+    szData_ = szNew;
     data   = data_new;
     return true;
 }
@@ -178,8 +178,8 @@ bool GTensor::ReShape(SHAPE shape_, typNUMBER tpD_, int flag) {
     type = tpD_;
 
     double nBit = BitPE(type), a = size() / 8.0 * nBit;
-    szData = (size_t)(a);
-    assert(szData * 1.0 == a);
+    szData_ = (size_t)(a);
+    assert(szData_ * 1.0 == a);
     bool isRelloc = !BIT_TEST(flag, F_OP_NO_REALLOC);
     if (data != nullptr && isRelloc) {
         Free();
@@ -206,12 +206,12 @@ bool GTensor::AfterQuant(GeQuant* hQuant, typNUMBER type_quant, void* data_quant
     bool bRet         = ReShape(shape, type_quant, F_OP_NO_REALLOC);
     assert(bRet);
     if (hQuant != nullptr && !hQuant->isGPU) {
-        H2D(data, data_quant, szData);
+        H2D(data, data_quant, szData_);
     } else {
         Free_1(&data_old);
         data = data_quant;
         Print("F8Ex", 0, 0);
-        for (auto t : refered) {
+        for (auto t : refered_) {
             assert(t->type == oldType);
             t->type = type;
         }
@@ -224,13 +224,13 @@ void GTensor::SetRefer(hGTensor hR, int flag) {
     if (strcmp(name, "model.blk.6.attn.wq.weight") == 0) {
         int flag = 0x0;
     }
-    assert(hRef == nullptr);  //  only ref once
-    hRef = hR;
-    hR->refered.push_back(this);
-    type = hRef->type;
+    assert(hRef_ == nullptr);  //  only ref once
+    hRef_ = hR;
+    hR->refered_.push_back(this);
+    type = hRef_->type;
     assert(hR->size() >= size());
     // hash64 = hRef->hash64;
-    if (hFish->config.dumpSwitch.tensor_ref > 0)
+    if (hFish_->config.dumpSwitch.tensor_ref > 0)
         _INFO("\t%s =====> %s\n", name, hR->name);
 }
 
@@ -290,31 +290,31 @@ float GTensor::Get(int pos, int flag) const {
 }
 
 int GTensor::GetDynamicEmbed(int flag) const {
-    int n0 = hFish->config.nEmbed();
+    int n0 = hFish_->config.nEmbed();
     return n0;
 }
 
 shared_ptr<GeNeuron> GTensor::GetNeuron(int flag) const {
-    assert(ginfo != nullptr && "null ginfo so failed to get parent neuron");
-    assert(ginfo->hNeron != nullptr && "ginfo has only null neuron");
-    return ginfo->hNeron;
+    assert(ginfo_ != nullptr && "null ginfo so failed to get parent neuron");
+    assert(ginfo_->hNeron != nullptr && "ginfo has only null neuron");
+    return ginfo_->hNeron;
 }
 
 hQUANT GTensor::GetDynamicQuant(int flag) const {
-    if (hQuant == nullptr)
+    if (hQuant_ == nullptr)
         return nullptr;
-    if (size() > hQuant->nzMost)
+    if (size() > hQuant_->nzMost)
         return nullptr;
     // if(!G_Has_(name,{"model.layers.1.mlp.down_proj.weight"})){
     //     return nullptr;
     // }
     if (flag == 0x100) {  // only for some test
-        assert(ginfo != nullptr);
-        int lay = ginfo->hNeron->layid - 1;
+        assert(ginfo_ != nullptr);
+        int lay = ginfo_->hNeron->layid - 1;
         if (lay == 0)  //      lay <= 1 || lay>10
             return nullptr;
     }
-    return hQuant;
+    return hQuant_;
 }
 
 GTensor::~GTensor() {
@@ -353,7 +353,7 @@ void GTensor::AddSrc(const vector<hGTensor>& ts, int flag) {
 void GTensor::Set(float a, int flag) {
     assert(!isEmpty());
     if (a == 0) {
-        memset(data, 0x0, szData);
+        memset(data, 0x0, szData_);
     } else {
         assert(0);
     }
@@ -462,13 +462,13 @@ floatGama* gamaOf(floatGama* gama_0, GTensor::GAMA_TYPE type, int nRow, int nCol
         2. gama_0 may be some temp memory
 */
 floatGama* GTensor::gama_T(GAMA_TYPE gama_type, floatGama* gama_0) const {
-    if (hRef != nullptr)
-        return hRef->gama_T();
+    if (hRef_ != nullptr)
+        return hRef_->gama_T();
 
     bool isUserGama = gama_0 != nullptr;
     int nRow = ne[0], nCol = ne[1], nGroup = 0, lGroup = 0;
-    if (hQuant != nullptr) {
-        SHAPE spGroup = hQuant->GroupShapeOfT(this);
+    if (hQuant_ != nullptr) {
+        SHAPE spGroup = hQuant_->GroupShapeOfT(this);
         nGroup = spGroup[0], lGroup = spGroup[1];
         // if (szGama == 0) {
         //     assert(hQuant->params.type == AWQ);
@@ -477,16 +477,16 @@ floatGama* GTensor::gama_T(GAMA_TYPE gama_type, floatGama* gama_0) const {
     }
     if (!isUserGama) {  // gama_0 == nullptr
         assert(data != nullptr);
-        if (szGama == 0)
+        if (szGama_ == 0)
             return nullptr;
-        gama_0 = reinterpret_cast<floatGama*>((hBITARR)data + szData);
+        gama_0 = reinterpret_cast<floatGama*>((hBITARR)data + szData_);
     }
     if (gama_type == GAMA)
         return gama_0;
 
     floatGama* gama_1 = gama_0 + nRow + nCol;
     if (!isUserGama) {
-        assert(gama_1 - gama_0 <= szGama);
+        assert(gama_1 - gama_0 <= szGama_);
     }
     switch (gama_type) {
         case GTensor::R_SCALE:
@@ -630,7 +630,7 @@ hBITARR GTensor::GetRawData(int x, int flag, int64_t sp[N_DIMS], size_t& nEle, b
         _INFO("Failed to GetRawData! %s of \"%s\" is nullptr!", x == 3 ? "gv" : x == 2 ? "gm" : x == 1 ? "grad" : "data", name);
         return nullptr;
     }
-    size_t szHost = nEle > 0 ? (nEle * BitPE(tpSrc)) / 8 : szData + szGama;
+    size_t szHost = nEle > 0 ? (nEle * BitPE(tpSrc)) / 8 : szData_ + szGama_;
     if (isDevice) {  // so many crash when print
         // SYNC_STREAM();
         cudaError_t error = cudaDeviceSynchronize();
@@ -680,15 +680,15 @@ void GTensor::Print(const string& title0, int x, int flag, size_t nEle) const {
         case typNUMBER::Q4: {
             // floatX* wX = GetDataX();
             // PrintTensor<floatX>(title.c_str(), wX, true, sp[0], sp[1], sp[2], sp[3], flag);
-            PrintQ_128(szGama == 0 ? name : "_Q4", (BIT_128*)src, 32, 0, nEle, flag | FLOAT_META::ENDIAN_LITTLE);
-            hQuant->PrintGama(this);
+            PrintQ_128(szGama_ == 0 ? name : "_Q4", (BIT_128*)src, 32, 0, nEle, flag | FLOAT_META::ENDIAN_LITTLE);
+            hQuant_->PrintGama(this);
         } break;
         case typNUMBER::BOOL1:
         case typNUMBER::T_BINARY:
         case typNUMBER::T_SIGN: {
             title += tpSrc == typNUMBER::T_SIGN ? "_Q2" : "_Q1";
             PrintQ_128(title.c_str(), (BIT_128*)src, tpSrc == typNUMBER::T_SIGN ? 64 : 128, 1, nEle, flag | FLOAT_META::ENDIAN_LITTLE);
-            hQuant->PrintGama(this);
+            hQuant_->PrintGama(this);
             // floatX* wX = GetDataX();
             // PrintTensor<floatX>(name, wX, true, sp[0], sp[1], sp[2], sp[3], flag);
         } break;
@@ -787,13 +787,13 @@ bool GTensor::DumpX(int tpDump, const string& title, int flag) const {
                     a0 = std::min(a0, fdata[i]);
                 }
             }*/
-            if (szUse == 0x0) {
+            if (szUse_ == 0x0) {
                 _INFO("\t%s %-36s %-4s", title.c_str(), name, A);
                 _WARN0(" NO ALLOC ");
                 _INFO(" \t[%" PRId64 " %" PRId64 " %" PRId64 " %" PRId64 " %s] ", ne[0], ne[1], ne[2], ne[3], cNameOf(type));
             } else
                 _INFO("  %s %-40.40s %-4s 0x%016llX %6gM(gama=%.3g,M=%.3g,V=%.3g)\t[%" PRId64 " %" PRId64 " %" PRId64 " %" PRId64 " %s] ", title.c_str(), name,
-                      A, hash64, szUse / 1.0e6, szGama / 1.0e6, szM / 1.0e6, szV / 1.0e6, ne[0], ne[1], ne[2], ne[3], cNameOf(type));
+                      A, hash64, szUse_ / 1.0e6, szGama_ / 1.0e6, szM_ / 1.0e6, szV_ / 1.0e6, ne[0], ne[1], ne[2], ne[3], cNameOf(type));
             if (disq.err > 0)
                 _INFO("eQ=%.3g ", disq.err);
             _INFO("\n");
@@ -845,13 +845,13 @@ void _T_repr_(hGTensor t, const char* tab, char* buf, const GENSOR_INFO& info) {
 }
 
 bool GTensor::Alloc(int tpInit, SourceLocation where, int flag) {
-    assert(szData > 0);
-    data = new char[szData]();
+    assert(szData_ > 0);
+    data = new char[szData_]();
     if (isParam()) {
         // if(hFish!=nullptr && hFish->isTrain())
         grad = new floatGrad[size()]();
     }
-    mem_status = 1;
+    mem_status_ = 1;
     return true;
 }
 
@@ -865,14 +865,14 @@ bool GTensor::isZeroShadoW(int flag) { return true; }
 // only called@GeQuant::LowBit_worker
 bool GTensor::InitShadoW(const void* srcData, bool isGPU, DISTILLATION_CARD& distill, int flag) {
     // if (distill.isKeepShadoW()) {    //always has shadow(fakeQuant), has no relation with distillation
-    if (hFish->isTrain() && DEBUG.verFakeQuant >= 0) {
+    if (hFish_->isTrain() && DEBUG.verFakeQuant >= 0) {
         assert(shadoW == nullptr);
         string desc = name;
-        Alloc_1(&shadoW, true, desc + ".w0", szData, SRC_LOC);
+        Alloc_1(&shadoW, true, desc + ".w0", szData_, SRC_LOC);
         if (isGPU) {
             assert(0);
         } else
-            H2D(shadoW, srcData, szData);
+            H2D(shadoW, srcData, szData_);
         tpShadow = S_BASE_WEIGHT;
     } else {
         shadoW   = ToX(gBUFF->tmpTernary);
@@ -890,15 +890,15 @@ bool GTensor::isUpdateParam(int iter, int flag) const {
 
 bool huTensor::BeforeBackward(size_t& off, int flag) {
     off = 0x0;
-    if (hRef != nullptr)
+    if (hRef_ != nullptr)
         return true;
 
-    assert(szGrad > 0);
+    assert(szGrad_ > 0);
     int m = ne[0], n = ne[1];
     if (BIT_TEST(flags, GTensor::F_TMP_GRAD)) {
-        grad = (floatX*)GTensor::buff, off += szGrad;
+        grad = (floatX*)GTensor::buff, off += szGrad_;
         // BeforeBackward();
-        D20(grad, szGrad);
+        D20(grad, szGrad_);
         assert(off < GTensor::buff_len);
     } else {
         // gW           = ToG(w);
@@ -912,10 +912,10 @@ bool GTensor::InitGamaParam(int flag) {
     // Print(name, 0, -1);
 
     gama_param = nullptr;
-    assert(hQuant != nullptr);
+    assert(hQuant_ != nullptr);
     assert(isParam());
-    SHAPE sp = hQuant->GroupShapeOfT(this);
-    int nG = sp[0], lG = sp[1], nQuant = hQuant->params.default_bits;
+    SHAPE sp = hQuant_->GroupShapeOfT(this);
+    int nG = sp[0], lG = sp[1], nQuant = hQuant_->params.default_bits;
 
     floatGama *zero = gama_T(GTensor::ZERO), *step = gama_T(GTensor::STEP);
     std::ptrdiff_t off = hBITARR(zero) - hBITARR(data);
@@ -932,19 +932,19 @@ bool GTensor::InitGamaParam(int flag) {
 
     size_t nEle = gama_param->size();
     assert(nEle == nG * 2 && nEle <= size());
-    assert(sizeof(floatX) * nEle <= szM && "Failed to share gm,gv & grad");  // share gm,gv & grad
-    gama_param->szM = sizeof(floatX) * nEle;
-    assert(gama_param->szM <= szM);
-    gama_param->szV = sizeof(floatX) * nEle;
-    assert(gama_param->szV <= szV);
-    gama_param->szGrad = sizeof(floatX) * nEle;
+    assert(sizeof(floatX) * nEle <= szM_ && "Failed to share gm,gv & grad");  // share gm,gv & grad
+    gama_param->szM_ = sizeof(floatX) * nEle;
+    assert(gama_param->szM_ <= szM_);
+    gama_param->szV_ = sizeof(floatX) * nEle;
+    assert(gama_param->szV_ <= szV_);
+    gama_param->szGrad_ = sizeof(floatX) * nEle;
 
-    assert(gama_param->hQuant == nullptr);
-    gama_param->hQuant = hQuant;
+    assert(gama_param->hQuant_ == nullptr);
+    gama_param->hQuant_ = hQuant_;
     BIT_SET(gama_param->flags, F_GAMA);
 
-    assert(gama_param->hRef == nullptr);
-    gama_param->hRef = shared_from_this();
+    assert(gama_param->hRef_ == nullptr);
+    gama_param->hRef_ = shared_from_this();
     // if(G_Has_(name,{"model.layer.self_attn.o_proj"})){
 
     // gama_param->Print(gama_param->name, 3, -1, nEle);
@@ -980,53 +980,53 @@ bool huTensor::Alloc(int iter, SourceLocation where, int flagInit) {
         return true;
     if (BIT_TEST(flags, F_MMAP))  // For example: operator fusing, memory reuse,rematerialization
         return true;
-    if (hRef != nullptr) {  // Activation or Parameters
+    if (hRef_ != nullptr) {  // Activation or Parameters
         // if (DUMP(0))
         if (BIT_TEST(flags, GTensor::F_RELOAD)) {
-            if (hFish->config.dumpSwitch.tensor_ref > 0)
-                _INFO("\t%s =====> %s\n", name, hRef->name);
+            if (hFish_->config.dumpSwitch.tensor_ref > 0)
+                _INFO("\t%s =====> %s\n", name, hRef_->name);
         } else {
-            ShareMemory(hRef);  //  grad => src->grad;
+            ShareMemory(hRef_);  //  grad => src->grad;
             return true;
         }
     }
 
-    assert(szData > 0 || type == typNUMBER::T_BINARY_TILE);
+    assert(szData_ > 0 || type == typNUMBER::T_BINARY_TILE);
     bool hostAlloc = BIT_TEST(flags, F_HOSTALLOC);
-    bool isTrain   = hFish != nullptr && hFish->isTrain();
+    bool isTrain   = hFish_ != nullptr && hFish_->isTrain();
     if (BIT_TEST(flags, F_HOSTDATA) && host_data == nullptr) {
-        host_data = new char[szData];
+        host_data = new char[szData_];
     }
     bool allocData = data == nullptr;
     if (isBackGama) {
-        assert(szM > 0 && szV > 0 && szGrad > 0);
+        assert(szM_ > 0 && szV_ > 0 && szGrad_ > 0);
     } else {
-        szGrad = sizeof(floatGrad) * size();
+        szGrad_ = sizeof(floatGrad) * size();
     }
 
     string desc = name;
     if (allocData) {
         if (type == typNUMBER::T_BINARY_TILE) {
             size_t nTile = (size_t)(CEIL_DIV(ne[0], THREAD_TILE_M) * CEIL_DIV(ne[1], THREAD_TILE_N));
-            szGama       = sizeof(floatGama) * nTile;
+            szGama_       = sizeof(floatGama) * nTile;
             // Alloc_1((void **)(&gama_T), false, sizeof(float) * nTile);
-            szM /= THREAD_TILE_M * THREAD_TILE_N;
-            szV = szM;
+            szM_ /= THREAD_TILE_M * THREAD_TILE_N;
+            szV_ = szM_;
         } else if (type == typNUMBER::Q4 || type == typNUMBER::Q3 || type == typNUMBER::Q2) {
             // szGama is set @GeQuant::RTN_x, ...
             if (!isTrain) {  // only used at infer stage
-                szM = 0, szV = 0;
+                szM_ = 0, szV_ = 0;
             }
         } /*else if (BIT_TEST(flags, F_TERNARY)) {
             szGama = sizeof(floatGama) * ne[0];
             // Alloc_1((void **)(&gama_T), false, sizeof(float) * ne[0]);
         }*/
         string suffix = isParam() ? ".w" : ".a";                      //  weight or activation
-        Alloc_1(&data, true, desc + suffix, szData + szGama, where);  //  1048576+98560
+        Alloc_1(&data, true, desc + suffix, szData_ + szGama_, where);  //  1048576+98560
         // if(hQuant!=nullptr)
         //     hQuant->ExTensor(this);
 
-        raw_data = data;
+        raw_data_ = data;
     }
 
     if (isParam()) {
@@ -1038,53 +1038,53 @@ bool huTensor::Alloc(int iter, SourceLocation where, int flagInit) {
         if (isTrain) {
             if (BIT_TEST(flags, F_FIXW)) {
                 grad = nullptr;
-                szM = 0, szV = 0;
+                szM_ = 0, szV_ = 0;
             } else if (grad == nullptr) {
                 if (isBackGama) {
-                    SHAPE sp  = hQuant->GroupShapeOfT(this);  //  @InitGamaParam_
+                    SHAPE sp  = hQuant_->GroupShapeOfT(this);  //  @InitGamaParam_
                     int nGama = sp[0] * 2;
                     assert(nGama > 0 && nGama < size());
-                    szM = sizeof(floatMV) * nGama, szV = sizeof(floatMV) * nGama;
+                    szM_ = sizeof(floatMV) * nGama, szV_ = sizeof(floatMV) * nGama;
                 } else {
-                    szM = sizeof(floatMV) * size(), szV = sizeof(floatMV) * size();
+                    szM_ = sizeof(floatMV) * size(), szV_ = sizeof(floatMV) * size();
                 }
                 if (BIT_TEST(flags, F_TMP_GRAD)) {  //
                     grad = nullptr;
                 } else {
-                    Alloc_1((void**)(&grad), true, desc + ".g", szGrad);  // sgd_kernel would zero grad!
+                    Alloc_1((void**)(&grad), true, desc + ".g", szGrad_);  // sgd_kernel would zero grad!
                 }
-                string method = hFish->config.Get({"train", "optimizatioin", "method"}, string("adamw"), false);
+                string method = hFish_->config.Get({"train", "optimizatioin", "method"}, string("adamw"), false);
                 if (method == "adamw") {
-                    Alloc_1(&gm, true, desc + ".m", szM + szV), gv = (char*)gm + szM;
+                    Alloc_1(&gm, true, desc + ".m", szM_ + szV_), gv = (char*)gm + szM_;
                 } else if (method == "lion") {
-                    Alloc_1(&gm, true, desc + ".m", szM), szV = 0;
+                    Alloc_1(&gm, true, desc + ".m", szM_), szV_ = 0;
                 } else if (method == "muon") {
-                    if (hFish->config.common.muon.isAdamW(this)) {
-                        Alloc_1(&gm, true, desc + ".m", szM + szV), gv = (char*)gm + szM;
+                    if (hFish_->config.common.muon.isAdamW(this)) {
+                        Alloc_1(&gm, true, desc + ".m", szM_ + szV_), gv = (char*)gm + szM_;
                     } else {
-                        assert(szM > 0 && "The size of gm should > 0");
-                        Alloc_1(&gm, true, desc + ".m", szM), szV = 0;
+                        assert(szM_ > 0 && "The size of gm should > 0");
+                        Alloc_1(&gm, true, desc + ".m", szM_), szV_ = 0;
                     }
                     // Alloc_1(&gm, true, desc+".m", szMV);
                 } else if (method == "adams") {  // why converge so slow for 1445M?
-                    Alloc_1(&gm, true, desc + ".m", szM), szV = 0;
+                    Alloc_1(&gm, true, desc + ".m", szM_), szV_ = 0;
                 } else {
-                    Alloc_1(&gv, true, desc + ".m", szM), szV = 0;
+                    Alloc_1(&gv, true, desc + ".m", szM_), szV_ = 0;
                 }
-                if (hFish->role != BACKBONE_LOGITS)
+                if (hFish_->role != BACKBONE_LOGITS)
                     assert(gm != nullptr && "gm is nullptr@huTensor::Alloc");
             }
         } else {  // infer or generate stage
-            szV = 0, szGrad = 0, szM = 0;
+            szV_ = 0, szGrad_ = 0, szM_ = 0;
         }
     } else {
-        szM = 0, szV = 0;
+        szM_ = 0, szV_ = 0;
     }
-    szUse = szGlobalMaloc - sz0;
+    szUse_ = szGlobalMaloc - sz0;
     // assert(szGlobalMaloc - sz0 <= mostMemory());
     if (iter <= 1000 /*&& */) {
         string sA = hostAlloc ? "HostAlloc" : "cudaMalloc";
-        if (hFish->isRemater()) {
+        if (hFish_->isRemater()) {
             sA = "Remater";
         }
         if (ne[0] == 262144 || ne[1] == 151936) {
@@ -1098,7 +1098,7 @@ bool huTensor::Alloc(int iter, SourceLocation where, int flagInit) {
                   ne[0], ne[1], ne[2], ne[3], grad != nullptr ? "x2" : "", szGlobalMaloc * 1.0 / 1.0e9);
         }
     }
-    mem_status = 1;
+    mem_status_ = 1;
     return true;
 }
 bool huTensor::Free(bool isPassResident) {
@@ -1163,12 +1163,12 @@ bool Gensors2File(std::vector<hGTensor> gensors, const std::string& path, int fl
 hGTensor huTensor::Partial(const string& name_, size_t szOff, const SHAPE shape, typNUMBER tyP, int flag) {
     if (tyP == typNUMBER::T_OTHER)
         tyP = type;
-    hGTensor sub = GT(hFish, tyP, shape);
+    hGTensor sub = GT(hFish_, tyP, shape);
     if (!name_.empty())
         snprintf(sub->name, sizeof(name), "%s", name_.c_str());
     else
         sub->name[0] = '\0';
-    size_t sz1 = sub->nByte(), sz2 = sizeof(floatGama) * (ne[0] + ne[1]), szAll = nByte() + szGama;
+    size_t sz1 = sub->nByte(), sz2 = sizeof(floatGama) * (ne[0] + ne[1]), szAll = nByte() + szGama_;
     if (szOff + sz1 > szAll) {
         _ERROR("Out of size! @<huTensor::Partial> szOff=%ld sub=%ld most=%ld. x=%ld", szOff, sz1, szAll, szOff + sz1 - szAll);
         K_EXIT(KOIFISH_TENSOR_PARTIAL);

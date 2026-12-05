@@ -56,20 +56,22 @@ enum CORAL_FTYPE { CORAL_FILE, CORAL_BIN, CORAL_TEXT, CORAL_PARQUET, CORAL_GLOB 
 class TokenCoral : public std::enable_shared_from_this<TokenCoral> {
    public:
     enum SAMPLE_TYPE {
-        RANDOM_GENERATE,
+        RANDOM_GENERATE,  // random sampls on token streams(may in seperate .bin files)
         HellaSwag,
+        SAMPLES_123,  // like "OAI_message","JEV_message","ChatML","MiniMind_jsonl"
     };
+
     enum BIT_FLAG {
         ONLY_COUNT_TOKENS = 0x100,  // NO NEED GEN SAMPLES
         PREPARE4COLLATE   = 0x200
     };
 
    protected:
-    CORAL_FTYPE fType    = CORAL_FILE;
-    DT_PHASE tpDT        = DT_X;
-    hSampNanny loader    = nullptr;  //  Each tokenset has a unique samp_loader
-    hRANDER hPickRander  = nullptr;
-    SAMPLE_TYPE tpSample = RANDOM_GENERATE;
+    CORAL_FTYPE fType_    = CORAL_FILE;
+    DT_PHASE tpDT         = DT_X;
+    hSampNanny loader     = nullptr;  //  Each tokenset has a unique samp_loader
+    hRANDER hPickRander   = nullptr;
+    SAMPLE_TYPE tpSample_ = RANDOM_GENERATE;
     std::vector<string> shard_paths;
     int nMostShard = -1;
     // int nMostSamp   = -1;
@@ -124,14 +126,20 @@ class TokenCoral : public std::enable_shared_from_this<TokenCoral> {
         assert(loader != nullptr);
         return loader;
     }
+    virtual Fish* getCurrentFish() const {
+        assert(hFish != nullptr);
+        return hFish;
+    }
 
     bool hasMask() { return tokens_mask.size() > 0; }
     virtual bool SetSamps(const std::vector<hSAMP>&, int flag = 0x0);
-    TOKEN_ID At(size_t pos);
 
-    bool Serialize(const std::string& path, bool isSave, int flag = 0x0);
+    virtual bool Serialize(const fPath& path, bool isSave, int flag = 0x0);
     virtual bool LoadNextShard(SampNanny* hLoader, int flag = 0x0) { return true; }
     virtual bool LoadTokenset(struct CLI_params& config, void* hLLM, int flag = 0x0);
+
+    TOKEN_ID At(size_t pos);
+    virtual bool getTokens(size_t start, size_t len, std::vector<TOKEN_ID>& tokens, SAMP::S2TOKEN s2token, int flag = 0x0) const;
     virtual void Append(TOKEN_ID id, int flag = 0x0);
 
     bool InitSamps(unsigned context_length, std::vector<size_t>& samples_begin, std::vector<size_t>& samples_size, int flag = 0x0);
@@ -146,6 +154,7 @@ class TokenCoral : public std::enable_shared_from_this<TokenCoral> {
     friend class GeneratOnPrompt;
     friend class SAMP_JEV;
     friend class SAMP;
+    friend class QWen38_strata;
 };
 typedef std::vector<hDataToken> DataTokens;
 
@@ -298,6 +307,8 @@ class Tokenset_TEXT : public GlobTokenset {
 
 class Tokenset_JSONL : public GlobTokenset {
    protected:
+    int nDrop_      = 0;
+    double tEncode_ = 0., tSum_ = 0.;
     //  ChatML​ is a tokenization-friendly text formatthat encodes chat messages into a single string
     std::string toChatML(const JSON& jMsg, int flag = 0x0);
     string format;
@@ -306,7 +317,7 @@ class Tokenset_JSONL : public GlobTokenset {
     bool multi_turn      = false;
     std::vector<string> messages;
     virtual bool GetShardInfo_txt(int id, int flag = 0x0);
-
+    virtual bool Msg2Tokens(CSTRING& msg, double t0, int flag = 0x0);
     bool Shard2Sample(int id, int flag = 0x0) override;
     bool GetShardInfo(int id, int flag = 0x0) override;
     // void DumpSamp(const std::string& msg, const std::vector<TOKEN_ID>& tokens, int flag = 0x0);
@@ -314,6 +325,28 @@ class Tokenset_JSONL : public GlobTokenset {
    public:
     Tokenset_JSONL(const JSON& jit, hTokenizer hDict, const string& format, int flag = 0x0);
     virtual ~Tokenset_JSONL() {}
+};
+
+class Tokenset_Minimind : public Tokenset_JSONL {
+   protected:
+    string template_ = "<|im_start|>%s<|im_end|>";
+    void* hFileMap_ = nullptr;
+    std::vector<size_t> item_offsets_;
+    size_t nMost_ = -1;
+    fPath fIndex_;
+    bool Serialize(const fPath& path, bool isSave, int flag = 0x0) override;
+    // bool Shard2Sample(int id, int flag = 0x0) override;
+    bool GetShardInfo(int id, int flag = 0x0) override;
+    bool getTokens(size_t start, size_t len, std::vector<TOKEN_ID>& tokens, SAMP::S2TOKEN s2token, int flag = 0x0) const override;
+    bool Shard2Sample(int id, int flag = 0x0) override;
+
+   public:
+    static std::vector<TOKEN_ID> specials;
+
+    Tokenset_Minimind(const JSON& jit, hTokenizer hDict, const string& format, int flag = 0x0);
+    virtual ~Tokenset_Minimind();
+
+    std::string Dump(int type, int flag = 0x0) override;
 };
 
 class Tokenset_JEV : public Tokenset_JSONL {

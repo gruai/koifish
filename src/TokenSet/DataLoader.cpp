@@ -7,15 +7,17 @@
  */
 
 #include "DataLoader.hpp"
+#include "TokenSet.hpp"
 #ifdef _DATA_LOADER_LITE_
 #else
 #endif
 
 #include "../Manifold/Optimizer.hpp"
-#include "../Shoal/gLLM.hpp"
+#include "../Shoal/Fish.hpp"
 #include "../Utils/GST_Serialize.hpp"
-// #include "../ggex/llmc_utils.h"
+#include "../Utils/GST_util.hpp"
 #include "Dictionary.hpp"
+#include "Sample.hpp"
 
 void mt19937_set_state(std::mt19937& rng, const std::string& rng_state) {
     std::stringstream s_rng_state;
@@ -386,39 +388,57 @@ int BATCH_INPUT::FillOneSamp(SampNanny* hNanny, int idSamp, hSAMP samp, const CL
     return iRet;
 }
  */
-int SampNanny::CollateSampTokenLabels(hSAMP samp, int nMost, int flag) {
-    if (!samp->ToTokens(hCoral, SAMP::DAOYIN, flag)) {
-        return KOIFISH_COLLATE_1SAMP;
-    }
 
+bool SAMP::ToTokens(std::shared_ptr<TokenCoral> coral, S2TOKEN s2t, std::vector<TOKEN_ID>& samp_toks, int nMost, int flag) {
+    assert(len > 0);
+    /*int nMost, starting = pos + jump;
+    for (int64_t i = samp_toks.size(); i < nMost; ++i) {
+        TOKEN_ID token = TokenAt(starting++, shared_from_this());
+        // if (DEBUG.train_datas == 1)
+        //     token = i;                   // only for debug
+        //  _INFO("%d,", token);
+        samp_toks.push_back(token);
+    }*/
+    return true;
+}
+
+int SampNanny::CollateSampTokenLabels(hSAMP samp, int nMost, int flag) {
     samp_toks.clear();
     samp_labels.clear();
     if (isAddBOS) {
         samp_toks.push_back(hDict->S.bos);
     }
-    size_t starting = samp->pos + samp->jump, nBlank = 0;
-    if (samp_toks.size() + samp->len < nMost && isPrefixBlank) {
-        nBlank         = nMost - (samp_toks.size() + samp->len);
-        TOKEN_ID blank = hDict->whitespace_token;  //" "
-        for (int64_t i = 0; i < nBlank; ++i) {
-            samp_toks.push_back(blank);
+    if (!samp->ToTokens(hCoral, SAMP::DAOYIN, samp_toks, nMost, flag)) {
+        return KOIFISH_COLLATE_1SAMP;
+    }
+    TOKEN_ID pad_id = hDict->S._pad;  //, last_label, last_tok = samp_toks[samp_toks.size() - 1];
+    if (samp_toks.size() == nMost) {
+        assert(!isPrefixBlank);
+    } else {
+        size_t starting = samp->pos + samp->jump, nBlank = 0;
+        if (samp_toks.size() + samp->len < nMost && isPrefixBlank) {  //  PrefixBlank
+            nBlank         = nMost - (samp_toks.size() + samp->len);
+            TOKEN_ID blank = hDict->whitespace_token;  //" "
+            for (int64_t i = 0; i < nBlank; ++i) {
+                samp_toks.push_back(blank);
+            }
+            samp->prefix_blank = nBlank;
         }
-        samp->prefix_blank = nBlank;
+        for (int64_t i = samp_toks.size(); i < nMost; ++i) {
+            TOKEN_ID token = TokenAt(starting++, samp);
+            // if (DEBUG.train_datas == 1)
+            //     token = i;                   // only for debug
+            //  _INFO("%d,", token);
+            samp_toks.push_back(token);
+        } /**/
+        assert(samp_toks.size() == nMost);
+        if (samp->prefix_blank > 0) {
+            // sentence = hDict->Decode(samp_toks);
+            // _INFO("\n    (%ld,%d)@\"%s\"", samp->pos, samp->jump, sentence.c_str());
+        }
+        samp->last_label = samp_toks[samp_toks.size() - 1] == pad_id ? -hDict->S._pad : TokenAt(starting, nullptr);
     }
 
-    for (int64_t i = samp_toks.size(); i < nMost; ++i) {
-        TOKEN_ID token = TokenAt(starting++, samp);
-        // if (DEBUG.train_datas == 1)
-        //     token = i;                   // only for debug
-        //  _INFO("%d,", token);
-        samp_toks.push_back(token);
-    } /**/
-    assert(samp_toks.size() == nMost);
-    if (samp->prefix_blank > 0) {
-        // sentence = hDict->Decode(samp_toks);
-        // _INFO("\n    (%ld,%d)@\"%s\"", samp->pos, samp->jump, sentence.c_str());
-    }
-    TOKEN_ID pad_id = hDict->S._pad, last_label, last_tok = samp_toks[samp_toks.size() - 1];
     int i = 0, last_valid = -1, result_pos = -1;
     bool firstTokenIsLabel = isNoShiftLabel();
     for (auto tok : samp_toks) {
@@ -437,8 +457,8 @@ int SampNanny::CollateSampTokenLabels(hSAMP samp, int nMost, int flag) {
     if (samp_labels.size() < samp_toks.size()) {  // each token should has a label
         assert(!isAddBOS && !firstTokenIsLabel);
         assert(samp_labels.size() == nMost - 1);
-        last_label = last_tok == pad_id ? -hDict->S._pad : TokenAt(starting, nullptr);
-        samp_labels.push_back(last_label);
+        // last_label = last_tok == pad_id ? -hDict->S._pad : TokenAt(starting, nullptr);
+        samp_labels.push_back(samp->last_label);
     }
     assert(last_valid >= 0 && samp_toks[last_valid] != pad_id);
     if (hCoral->result_marker >= 0) {
@@ -595,7 +615,7 @@ bool SampNanny::isEval(int t, int flag) {
         float train_last = hOPT->trainInfos().Last();
         if (t == 0) {
         }
-        if (hCoral->tpSample == TokenCoral::HellaSwag) {  // too long!
+        if (hCoral->tpSample_ == TokenCoral::HellaSwag) {  // too long!
             // return train_last<5.0;
         }
         return true;
@@ -731,7 +751,7 @@ size_t SampNanny::CollateBatch(int iter, Fish* fish) {
         }
 
         if (tpBatchSample != "stacking") {
-            for (auto wiki : fish->wikis) {
+            for (auto wiki : fish->wikis_) {
                 // nrm = wiki->InductLogits(k,samp_toks,nullptr,G(target_label),-1);
                 nrm = wiki->InductLogits(fish->config, k, samp_toks, nullptr, -1);
             }
@@ -853,6 +873,8 @@ std::tuple<hDataToken, std::vector<hDataToken>, hDataToken, hDataToken> TokenCor
             hTokenset = std::make_shared<Tokenset_TEXT>(v, hDict);
         else if (G_Aa(type, "OAI_message") || G_Aa(type, "ChatML"))
             hTokenset = std::make_shared<Tokenset_JSONL>(v, hDict, type);
+        else if (G_Aa(type, "minimind") )
+            hTokenset = std::make_shared<Tokenset_Minimind>(v, hDict, type);
 
         else {
             if (v.find("prompt") != v.end())
@@ -958,7 +980,7 @@ SampNanny::SampNanny(Fish* g_, const string& n, bool isNewTS, int flag) : hFish(
         assert(0);
         return;
     }
-    isPrefixBlank    = hFish->config.chat_sampler.isPrefixBlank;
+    isPrefixBlank    = hFish->config.chat_sampler->isPrefixBlank;
     tpBatchSample    = hFish->config.tpBatchSample;
     stepis.sTokenSet = name;
     _params          = hFish->config.common;
@@ -997,8 +1019,10 @@ bool SampNanny::Prepare(Optimizer* hO, hDataToken hT, int flag) {
         hCoral = hT;
     assert(hCoral != nullptr && hDict != nullptr);
     hOPT = hO;  // maybe nullptr
-    if (hFish->isModel({NTP_QWEN2, NTP_QWEN3, MD_QWEN, MD_AR_QWEN})) {
+    if (hFish->isModel({NTP_QWEN2, NTP_QWEN3, MD_QWEN, MD_AR_QWEN, NTP_QWEN38_STRATA})) {
         isAddBOS = false;
+    } else {
+        assert(hDict->S.bos >= 0);
     }
 
     // stepis.Init(hOPT);
@@ -1027,7 +1051,7 @@ bool SampNanny::Prepare(Optimizer* hO, hDataToken hT, int flag) {
             if (hFish->isModel({MD_QWEN, MD_AR_QWEN}))
                 hBatch = std::make_shared<BATCH_Denoise>(this, SHAPE({T, 1}), P_CHAT_N);
             else
-                hBatch = std::make_shared<BATCH_Denoise>(this, SHAPE({T, 1}), P_CHAT_1);
+                hBatch = std::make_shared<BATCH_INPUT>(this, SHAPE({T, 1}), P_CHAT_1);
         } else
             hBatch = std::make_shared<BATCH_INPUT>(this, SHAPE({T, B}), P_TRAIN);
     }
@@ -1507,9 +1531,9 @@ void StepInfos::Init(Optimizer* hO, int flag) {
     hOpt = hO;
     // sRoot = "./output/color/";
     if (DEBUG.filterCSV.empty())
-        csvTensors = hOpt->opt_ps;  // only dump these tensors to .csv file
+        csvTensors = hOpt->opt_ps_;  // only dump these tensors to .csv file
     else {
-        for (auto tensor : hOpt->opt_ps) {
+        for (auto tensor : hOpt->opt_ps_) {
             if (G_Has_(tensor->name, DEBUG.filterCSV)) {
                 csvTensors.push_back(tensor);
             }
@@ -1613,7 +1637,7 @@ bool StepInfos::SaveColorsToCSV(const string& x, int flag) {
     try {
         bool isDumpG   = false;
         string curRoot = "./output/color/";
-        for (auto tensor : hOpt->colorTensors) {
+        for (auto tensor : hOpt->colorTensors_) {
             string key   = tensor->Alias(0x0);
             string fpath = curRoot + key + x, sHeadG = "";  // sTokenSet
             FILE* fp = fopen(fpath.c_str(), "wt");
@@ -1658,59 +1682,25 @@ bool Distri_ARRAY::SaveToCSV(const string& fpath_0, int flag) {
     }
 }
 
-// DEBUG.prompts include some testing questions for debug
-std::string UserPrompt(Fish* fish, int pos, int nRound, int flag = 0x0) {
-    const char* cli_user_prompt = nullptr;
-    if (fish->isTrain()) {
-        // cli_user_prompt = "Sally (a girl) has 3 brothers. Each brother has 2 sisters. How many sisters does Sally have?";   //hello
-        DEBUG.prompts = {"hello"};
-    }
-
-    char* system_prompt = nullptr;
-    int szBuffer        = fish->config.chat_sampler.szBuffer;
-    char user_prompt[szBuffer], rendered_prompt[szBuffer];
-    if (cli_user_prompt != NULL) {
-        if (pos > 0)
-            return "";
-        strcpy(user_prompt, cli_user_prompt);
-    } else {
-        if (nRound < DEBUG.prompts.size())
-            strcpy(user_prompt, DEBUG.prompts[nRound].c_str());  //
-        else
-            read_stdin("\n>> ", user_prompt, sizeof(user_prompt));
-        if (!user_prompt[0])
-            return "";  // exit on empty prompt
-    }
-
-    // render the prompt with the correct template
-    if (pos == 0 && system_prompt) {
-        sprintf(rendered_prompt, fish->config.chat_sampler.system_prompt_template.c_str(), system_prompt, user_prompt);
-    } else {
-        sprintf(rendered_prompt, fish->config.chat_sampler.prompt_template.c_str(), user_prompt);
-    }
-    assert(strlen(rendered_prompt) > 0);
-    return rendered_prompt;
-}
-
 //  @hSAMP SampNanny::InitOneSamp_
 int BATCH_INPUT::FillPrompt(Fish* hFish, const std::vector<std::string>& arrPrompt, const std::vector<std::string>& answers, int nRound, int flag) {
     assert(!arrPrompt.empty());
     hTokenizer tokenizer = hFish->GetTokenizer();
     bool mergeAnswer     = !answers.empty();
-    std::string p0, answer;
+    std::string p0, p1, answer;
     // assert(nRound < arrPrompt.size());
-    int szBuffer = hFish->config.chat_sampler.szBuffer;
     arrTic0.clear(), arrTic1.clear();
     TOKENS all_tokens;
+    auto& jinja = hFish->config.chat_sampler->jinja_;
     for (int i = 0; i < arrPrompt.size(); i++) {
         if (nRound >= 0 && i != nRound)
             continue;
 
         p0 = arrPrompt[i];
         assert(!p0.empty());
-        char rendered_prompt[szBuffer] = "\0";
-        sprintf(rendered_prompt, hFish->config.chat_sampler.prompt_template.c_str(), p0.c_str());
-        // sprintf(rendered_prompt, "%s", p0.c_str());
+        p1                                    = jinja.ApplyT(p0);
+        char rendered_prompt[JINJA::szBuffer] = "\0";
+        strcat(rendered_prompt, p1.c_str());
         _INFO("\n[PROMPT] %d=\"%s\"", i, rendered_prompt);
         if (mergeAnswer) {
             TOKENS prompt_tokens = tokenizer->Encode(rendered_prompt);
@@ -1719,12 +1709,13 @@ int BATCH_INPUT::FillPrompt(Fish* hFish, const std::vector<std::string>& arrProm
             arrTic1.push_back(tic);
             answer = answers[i];
             strcat(rendered_prompt, answer.c_str());
-            assert(strlen(rendered_prompt) <= szBuffer);
+            assert(strlen(rendered_prompt) <= JINJA::szBuffer);
         }
 
         // if (!DEBUG.eval_OneSample.empty())
         //     rendered_prompt = DEBUG.eval_OneSample;  //"the unit into a different outlet.\n3. The inlet water pressure may be too ";//only for debug
         TOKENS cur_tokens = tokenizer->Encode(rendered_prompt);
+        // DumpTokens(tokenizer, cur_tokens, 0x0);
         if (cur_tokens.empty()) {
             _ERROR("[INPUT] failed to encode prompt=\"%s\"", rendered_prompt);
             K_EXIT(KOIFISH_INVALID_PROMPT);
@@ -1747,8 +1738,6 @@ int BATCH_INPUT::FillPrompt(Fish* hFish, const std::vector<std::string>& arrProm
         for (int i = 0; i < all_tokens.size(); i++) {
             SetToken(i, 0, 0, 0, all_tokens[i]);
         }
-        // nFill    = tokens.size();
-        // nPrefill = tokens.size();
     }
     return nTokens;
 }
@@ -1808,17 +1797,6 @@ void BATCH_INPUT::Init(int flag) {
     }
     transiX.Init(hostToken->ne[0]);
 }
-
-/*  Deprecated
-void BATCH_INPUT::ReFill(const TOKENS& tokens, int flag) {
-    tok_pos = tokens.size() > 0 ? 0 : -1;
-    hostToken->Zero();
-    for (int i = 0; i < tokens.size(); i++) {
-        SetToken(i, 0, 0, 0, tokens[i]);
-    }
-    nFill    = tokens.size();
-    nPrefill = tokens.size();
-}*/
 
 // 8948, 198,   2610,    525,    264,  10950,  17847,     13, 151645, 198, 151644,    872,    198,   9707, 151645,    198, 151644,  77091,   198, 151667, 271,
 // 151668,    271,  63716, 151645,    198

@@ -2,9 +2,9 @@
  *  SPDX-FileCopyrightText: Yingshi Chen <gsp.cys@gmail.com>
  *  SPDX-License-Identifier: MIT
  *
- *  General LLM model
+ *  General Language model
  *
- *  \brief NLP_AutoRegressive Model(https://llama.meta.com/)
+ *  \brief NLP_AutoRegressive Model + Next token prediction
  *  \author Yingshi Chen
  */
 
@@ -18,12 +18,6 @@
 #include "../TokenSet/Dictionary.hpp"
 #include "../Utils/Cache.hpp"
 #include "Fish.hpp"
-#include "VAE.hpp"
-#ifdef __USE_GGML__
-#include "llama.h"
-#include "llama_cys.h"
-#define GGML_OBJECT_MAX_SIZE 128
-#endif
 
 class NLP_AutoRegressive : public Fish {
    protected:
@@ -106,8 +100,6 @@ class NLP_AutoRegressive : public Fish {
     string __repr__(string& suffix, string& prefix, int flag = 0x0) override;
 
     void Dump(int type, int flag = 0x0) override;
-
-    // bool Build(int flag=0x0)   override;
 
     hGTensor BuildTarget(void* ctx, hGTensor cur, int flag = 0x0) override;
 
@@ -288,21 +280,6 @@ class QWen3 : public QWen {
         NLP_AutoRegressive::InitModel(flag);
     }
 };
-
-class QWen38_strata : public QWen {
-   protected:
-   std::filesystem::path dPackFolder, dMTPFolder, dBase;
-   std::string tpQuant = "IQ3_S";
-   std::vector<std::string> gguf_files;
-   public:
-    QWen38_strata(const std::string& nam_, struct CLI_params params, MODEL_ROLE role, int flag = 0x0);
-
-    virtual ~QWen38_strata() {}
-
-    void InitModel(int flag = 0x0) override;
-    friend class GTokenizer_STRATA;
-};
-
 
 // life is nothing just like a salmon swim upstream(返朴)
 class Salmon : public NLP_AutoRegressive {

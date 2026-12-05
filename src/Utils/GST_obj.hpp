@@ -70,7 +70,7 @@ inline void _inline_check_(bool cond, const char* expr, const char* file, int li
         }                                                                     \
     } while (0)
 
-class GObject {
+class GST_Object {
    public:
     string name;
     virtual string ToString(int format = 0x0) { return name; }
@@ -193,6 +193,13 @@ bool inline G_Aa(const std::string& A, const std::string& a) {
         }
     }
     return true;
+}
+
+void inline G_Rtrim(std::string& s) {
+    while (!s.empty() &&
+           std::isspace(static_cast<unsigned char>(s.back()))) {
+        s.pop_back();
+    }
 }
 
 string inline G_prefix_(const string& title, const string& sep, int flag = 0x0) {

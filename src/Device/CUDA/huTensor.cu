@@ -14,10 +14,10 @@
 #include "../../Shoal/Fish.hpp"
 #include "../../Tensor/GTensor.hpp"
 #include "../../Tensor/GeQuant.hpp"
+#include "../../Utils/GST_Serialize.hpp"
 #include "../../Utils/GST_log.hpp"
 #include "../../Utils/GST_rander.hpp"
 #include "../../Utils/GST_util.hpp"
-#include "../../Utils/GST_Serialize.hpp"
 #include "../../g_float.hpp"
 #include "../Utils/rapidhash.h"
 #include "./kernel/operator.cuh"
@@ -39,7 +39,7 @@ huTensor::huTensor(Fish* fish, const string& name_, const SHAPE shape, typNUMBER
     if (BIT_TEST(flag, F_DEBUG)) {
         int need_determin = 0;
     } else {  // [todo]  if (BIT_TEST(flag, F_PARAM))
-        param_seed = randParam.RandU32();
+        param_seed_ = randParam.RandU32();
     }
     if (isAlloc) {
         Alloc(0x0, where, flag);
@@ -52,11 +52,11 @@ size_t huTensor::mostMemory(int typ) const {
         return 0x0;
     // if(BIT_TEST(flags,F_HOSTALLOC))
     //     return 0x0;
-    if (hRef != nullptr) {
+    if (hRef_ != nullptr) {
         return 0x0;
     }
     size_t most = nByte();
-    if (isParam() && hFish->isTrain()) {
+    if (isParam() && hFish_->isTrain()) {
         most += nByte();                     // grad
         most += sizeof(float) * size() * 2;  // gm,gv is float array
     }
@@ -74,13 +74,13 @@ size_t huTensor::Alloc_1(void** dst, bool isZero, string desc, size_t sz0, Sourc
 
     bool hostAlloc    = BIT_TEST(flags, F_HOSTALLOC);
     cudaError_t error = cudaSuccess;
-    size_t szAlloc    = sz0 == 0 ? szData : sz0;
+    size_t szAlloc    = sz0 == 0 ? szData_ : sz0;
     assert(szAlloc > 0);
     if (!hostAlloc) {
         size_t szFree, szTotal;
         cudaError_t err = cudaMemGetInfo(&szFree, &szTotal);
         if (szAlloc > szFree) {
-            hFish->Dump(KOIFISH_OUTOF_GPUMEMORY);
+            hFish_->Dump(KOIFISH_OUTOF_GPUMEMORY);
             _ERROR("[CUDA Alloc] Outof GPU Memory @%s!  Free=%gM < Need=%gM.\n ----------------------- more infomation -----------------------\n", name,
                    szFree / 1.0e6, szAlloc / 1.0e6);
             K_EXIT(KOIFISH_OUTOF_GPUMEMORY);
@@ -100,7 +100,7 @@ size_t huTensor::Alloc_1(void** dst, bool isZero, string desc, size_t sz0, Sourc
         cudaCheck(cudaMemset(*dst, 0, szAlloc));
     szGlobalMaloc += szAlloc;
     // SUM::mems.push_back(MEM_USAGE(szAlloc, desc, *dst));
-    hFish->memBuffer->Register(szAlloc, desc, *dst, where);
+    hFish_->memBuffer->Register(szAlloc, desc, *dst, where);
     return szAlloc;
 }
 size_t huTensor::Free_1(void** obj, const string& info) {
@@ -121,9 +121,9 @@ size_t huTensor::Free_1(void** obj, const string& info) {
             // _WARN("[CUDA] free failed @\"%s\"! err=%s(%s).\n", name, cudaGetErrorString(error), cudaGetErrorString(last_err));
         }
     }
-    hFish->memBuffer->Free(*obj);
+    hFish_->memBuffer->Free(*obj);
     *obj = nullptr;
-    szGlobalMaloc -= szData;
+    szGlobalMaloc -= szData_;
 
     return szGlobalMaloc;
 }
@@ -158,11 +158,11 @@ __global__ void CU_GROUP_STAT(int bits, int ldGroup, size_t N, hBITARR qdata, hB
  *
  */
 bool huTensor::InitParam(int tpX) {
-    bool isEmbed = ginfo->neuronIs<TokenEmbed>();  // embed may use uniform distribution
+    bool isEmbed = ginfo_->neuronIs<TokenEmbed>();  // embed may use uniform distribution
 
     size_t nElem0 = size(), i, nInit = size(1);
     bool isHost = DEBUG.isInitParamHost;
-    int iter    = hFish->GetCurIter();
+    int iter    = hFish_->GetCurIter();
     floatX *tmp = nullptr, *paramDev = nullptr;
     SUM::nInitParam++;  // may skip(bias is always init to 0)
 
@@ -198,18 +198,18 @@ bool huTensor::InitParam(int tpX) {
                     for (i = 0; i < nInit; i++) tmp[i] = (floatX)(1.0);
                     break;
                 case GAUSSIAN_NORMAL:
-                    CU_disti_normal<floatX>(nInit, (floatX*)data, 1.0f, param_seed);
+                    CU_disti_normal<floatX>(nInit, (floatX*)data, 1.0f, param_seed_);
                     break;
                 default:
-                    if (hQuant != nullptr) {
+                    if (hQuant_ != nullptr) {
                         tmp = new floatX[nInit];
                         //  Gaussian-distributed weights need non-uniform quantization (like NF4/AWQ) or mixed-precision (like GPTQ) to preserve accuracy.
-                        CU_disti_normal<floatX>(nInit, isHost ? tmp : paramDev, 0.02f * residual_scale, param_seed, isHost);
-                        hQuant->LowBit_worker(shared_from_this(), isHost ? tmp : paramDev, isHost ? 0x0 : 0x100);
+                        CU_disti_normal<floatX>(nInit, isHost ? tmp : paramDev, 0.02f * residual_scale, param_seed_, isHost);
+                        hQuant_->LowBit_worker(shared_from_this(), isHost ? tmp : paramDev, isHost ? 0x0 : 0x100);
                         FREE_a(tmp);
                         // Print(name, 0x0, -1);
                     } else {
-                        CU_disti_normal<floatX>(nInit, (floatX*)data, 0.02f * residual_scale, param_seed);
+                        CU_disti_normal<floatX>(nInit, (floatX*)data, 0.02f * residual_scale, param_seed_);
                         hash64 = D2H_hash64(data, nInit * sizeof(floatX));
                     }
 
@@ -292,14 +292,14 @@ void check_gpu_data_is_zeroes(int * data_on_gpu, char * data_on_cpu) {
 void huTensor::Zero() {
     assert(data != nullptr);
     //  https://stackoverflow.com/questions/57948643/whats-a-good-way-to-zero-out-cudamallocd-data
-    cudaCheck(cudaMemset(data, 0, szData));
+    cudaCheck(cudaMemset(data, 0, szData_));
     if (grad != nullptr) {
         ZeroGrad();
     }
 }
 void huTensor::ZeroGrad() {
     assert(grad != nullptr);
-    cudaCheck(cudaMemset(grad, 0, szData));
+    cudaCheck(cudaMemset(grad, 0, szData_));
     // cudaCheck(cudaMemsetAsync(ToG(tensor), 0, tensor->nByte(), main_stream));
 }
 bool cuClearGrad(std::vector<hGTensor> tensors, int flag) {
@@ -377,7 +377,7 @@ bool GTensor::SerialGamaData(const string& info, void* host, bool isToHost, size
             DEBUG_HERE;
         }
         bool isGama = true;
-        size_t szX  = isGama ? szData + szGama : szData;
+        size_t szX  = isGama ? szData_ + szGama_ : szData_;
         // assert(szX <= szMost);
         if (szX > szMost) {
             szX = szMost;
@@ -450,7 +450,7 @@ bool GTensor::Serial_Quant_MMAP(bool isSave, bool isReset, SERIAL_TYPE serial_ty
 
     try {
         assert(isGPUDirectMMap);
-        if (hQuant == nullptr)  // for *.zeros/.scales
+        if (hQuant_ == nullptr)  // for *.zeros/.scales
             assert(isParam());
         bool bRet       = true;
         int dumpFlag    = 0;
@@ -462,22 +462,22 @@ bool GTensor::Serial_Quant_MMAP(bool isSave, bool isReset, SERIAL_TYPE serial_ty
             assert(data != nullptr && gm != nullptr);
             // cudaCheck(cudaMemcpyAsync(host,data, szData, cudaMemcpyDeviceToHost));
             Print("mmap_save", 0, dumpFlag);
-            cudaCheck(cudaMemcpy(tmpData, data, szData, cudaMemcpyDeviceToHost));
+            cudaCheck(cudaMemcpy(tmpData, data, szData_, cudaMemcpyDeviceToHost));
             if (tmpData != host_data) {
-                memcpy(host_data, tmpData, szData), msync(host_data, szData, MS_SYNC);
+                memcpy(host_data, tmpData, szData_), msync(host_data, szData_, MS_SYNC);
             }
 
-            cudaCheck(cudaMemcpy(tmpData + szData, gm, szM + szV, cudaMemcpyDeviceToHost));
-            if (hRef != nullptr && isReset) {
+            cudaCheck(cudaMemcpy(tmpData + szData_, gm, szM_ + szV_, cudaMemcpyDeviceToHost));
+            if (hRef_ != nullptr && isReset) {
                 data = nullptr, gm = nullptr, gv = nullptr;
             }
             SUM::nSaveParam++;
             SUM::nzSaveParam += size();
         } else {  //  load
             hQUANT quant = GetDynamicQuant();
-            int lay      = ginfo->hNeron->layid - 1;
+            int lay      = ginfo_->hNeron->layid - 1;
             if (quant != nullptr && (quant->params.isDequant4Generate || type == quant->bit2typ())) {
-                SerialGamaData("", tmpData, false, szData + szGama + szM + szV);
+                SerialGamaData("", tmpData, false, szData_ + szGama_ + szM_ + szV_);
                 if (G_Has_(name, {"model.layers.0.self_attn.v_proj.weight"}))
                     Print(name, 0, 0);
                 assert(!quant->params.distill.isKeepShadoW());  //  If loaded paramter is also 2-bit, no need to keep is as shadow!
@@ -486,26 +486,26 @@ bool GTensor::Serial_Quant_MMAP(bool isSave, bool isReset, SERIAL_TYPE serial_ty
             } else {
                 bool isAllocTmpData = quant != nullptr;
                 if (isAllocTmpData) {
-                    tmpData = new BIT_8[szData + szGama + szM + szV];  //  mmap read need proper synchronization!
+                    tmpData = new BIT_8[szData_ + szGama_ + szM_ + szV_];  //  mmap read need proper synchronization!
                 }
 
                 // tpInit = INIT_WEIGHT::W_SKIP;  // don't do anything @huTensor::Alloc -> InitParam
-                if (hRef != nullptr) {  // huTensor::Alloc
-                    ShareMemory(hRef, 0x100);
+                if (hRef_ != nullptr) {  // huTensor::Alloc
+                    ShareMemory(hRef_, 0x100);
                 }
                 assert(data != nullptr);
-                SUM::szUpload += szData;
+                SUM::szUpload += szData_;
                 if (tmpData != host_data) {
                     if (serial_type == LOAD_ONLY_W)
-                        SAFE_read_mmap(tmpData, (hBITARR)host_data, szData + szGama);
+                        SAFE_read_mmap(tmpData, (hBITARR)host_data, szData_ + szGama_);
                     else
-                        SAFE_read_mmap(tmpData, (hBITARR)host_data, szData + szGama + szM + szV);  // szData
+                        SAFE_read_mmap(tmpData, (hBITARR)host_data, szData_ + szGama_ + szM_ + szV_);  // szData
                 }
                 if (quant != nullptr && !quant->params.isVendorQuant) { /*quant->params.type != QUANT_MODE::PRE_QUANT*/
                     double t0 = GST_ms();
                     if (quant->params.isDequant4Generate) {
                     } else if (quant->params.type == QUANT_MODE::F8Ex) {  // if (G_Has_(name, hFish->config.quant.filter_WeightF8Ex))
-                        cudaCheck(cudaMemcpy(data, tmpData, szData, cudaMemcpyHostToDevice));
+                        cudaCheck(cudaMemcpy(data, tmpData, szData_, cudaMemcpyHostToDevice));
                         ToF8Ex(0x0);
                     } else {
                         G_NORM_STAT<bf16>(size(), (bf16*)tmpData, disq.sum_2, disq.sum_1, disq.nrm_1);
@@ -514,9 +514,9 @@ bool GTensor::Serial_Quant_MMAP(bool isSave, bool isReset, SERIAL_TYPE serial_ty
                     SUM::tQuant += GST_ms() - t0;
                 } else {
                     // assert(hash64 == 0x0);
-                    hash64 = rapidhash_64(tmpData, szData);
+                    hash64 = rapidhash_64(tmpData, szData_);
                     assert(hash64 != 0x0);
-                    H2D(data, tmpData, szData);
+                    H2D(data, tmpData, szData_);
                     if (G_Has_(name, {"model.layers.0.self_attn.v_proj.weight"}))
                         Print(name, 0, 0);
                     // cudaCheck(cudaMemcpy(data, tmpData, szData, cudaMemcpyHostToDevice));
@@ -531,8 +531,8 @@ bool GTensor::Serial_Quant_MMAP(bool isSave, bool isReset, SERIAL_TYPE serial_ty
             }
 
             Print("mmap_load", 0, dumpFlag);
-            if (szM + szV > 0 && serial_type != LOAD_ONLY_W) {
-                H2D(gm, tmpData + szData, szM + szV);
+            if (szM_ + szV_ > 0 && serial_type != LOAD_ONLY_W) {
+                H2D(gm, tmpData + szData_, szM_ + szV_);
                 // cudaCheck(cudaMemcpy(gm, tmpData + szData, szM + szV, cudaMemcpyHostToDevice));
                 Print("mmap_load", 3, dumpFlag), Print("mmap_load", 2, dumpFlag);
             }
@@ -558,11 +558,11 @@ bool GTensor::Serial_MMAP_x(void* xdata, bool isSave, int flag) {
         if (isSave) {
             // cudaCheck(cudaMemcpyAsync(host,data, szData, cudaMemcpyDeviceToHost));
             Print("mmap_save_x", 0, dumpFlag);
-            cudaCheck(cudaMemcpy(tmpData, xdata, szData, cudaMemcpyDeviceToHost));
+            cudaCheck(cudaMemcpy(tmpData, xdata, szData_, cudaMemcpyDeviceToHost));
             // SUM::nSaveParam++;
         } else {
-            SUM::szUpload += szData;
-            cudaCheck(cudaMemcpy(xdata, tmpData, szData, cudaMemcpyHostToDevice));
+            SUM::szUpload += szData_;
+            cudaCheck(cudaMemcpy(xdata, tmpData, szData_, cudaMemcpyHostToDevice));
             // SUM::nLoadParam++;
         }
         return bRet;
@@ -604,13 +604,13 @@ bool huTensor::OverWrite(hGTensor hGT, bool isSrc, int flag) {
     size_t nEle = size();
     assert(hGT->type == type);
     // assert(isSameShape(hGT) && szData > 0);
-    assert(szData == hGT->szData);
+    assert(szData_ == hGT->szData_);
     if (isSrc) {  //  hGT is src
         huTensor* src = dynamic_cast<huTensor*>(hGT.get());
         if (src == nullptr)  //  hGT => this
-            cudaCheck(cudaMemcpy(data, hGT->data, szData, cudaMemcpyHostToDevice));
+            cudaCheck(cudaMemcpy(data, hGT->data, szData_, cudaMemcpyHostToDevice));
         else {
-            cudaCheck(cudaMemcpy(data, hGT->data, szData, cudaMemcpyDeviceToDevice));
+            cudaCheck(cudaMemcpy(data, hGT->data, szData_, cudaMemcpyDeviceToDevice));
         }
     } else {  //  this => hGT
         assert(0);
@@ -780,7 +780,7 @@ bool huTensor::Mutation(int flag) {
 
 float huTensor::ToF8Ex(int tpX, int flag) {
     double t0      = GST_ms();
-    void *data_fp8 = nullptr;
+    void* data_fp8 = nullptr;
     /*typNUMBER oldType = type;
     Print("BF16", 0, 0);
     if (!ReShape(shape, typNUMBER::F8E5M2, F_OP_NO_REALLOC))
@@ -788,7 +788,7 @@ float huTensor::ToF8Ex(int tpX, int flag) {
     */
     size_t nEle = size(), dGrid = CEIL_DIV(nEle, CU_T4B_MIDDLE);
     string desc = name, suffix = isParam() ? ".w" : ".a";
-    Alloc_1(&data_fp8, true, desc + suffix, szData + szGama, SRC_LOC);
+    Alloc_1(&data_fp8, true, desc + suffix, szData_ + szGama_, SRC_LOC);
     switch (type) {
         case typNUMBER::BF16:
             CU_Float2F8<bf16><<<dGrid, CU_T4B_MIDDLE>>>((bf16*)data, (f8e5*)data_fp8, nEle, 0, 0);
@@ -891,10 +891,14 @@ bool GST_TensorBuffer::Prepare(int flag) {
             nVocab = ceil(nVocab / 128.0) * 128;
         }
         int Vp = (int)(nVocab * 1.1), NH = config.n_head(), nFF = config.n_ff();
-        int dB = config.model.preLogits_dB < 0 ? B : config.model.preLogits_dB;
-        if (hFish->isTrain())
+        size_t nFFW = (size_t)(B)*T * nFF, nPrelogist = 0;  // (size_t)(dB)*T * Vp;
+        if (hFish->isTrain()) {
+            int dB = config.model.preLogits_dB < 0 ? B : config.model.preLogits_dB;
             assert(B % dB == 0);
-        size_t nFFW = (size_t)(B)*T * nFF, nPrelogist = (size_t)(dB)*T * Vp;
+            nPrelogist = (size_t)(dB)*T * Vp;
+        } else {
+            nPrelogist = Vp;  // 1 token for NTP
+        }
         size_t nTmp = std::max(nFFW, nPrelogist);  //
         assert(nTmp < INT_MAX);
         typNUMBER tpA = config.model.tpActivation, tpG = config.model.tpGradient, tpW = config.model.tpWeight;
@@ -1001,13 +1005,16 @@ bool Fish::AllocBuffer(int flag) {
                 // hCache = std::make_shared<KVCache>(this);
             }
         }
+        bool isCUDNN = !isAtPhase({P_CHAT_1});
         if (isModel({MD_QWEN, MD_AR_QWEN})) {
+        } else if (isModel({NTP_QWEN38_STRATA})) {
+            isCUDNN = false;
         } else {
             hCache = std::make_shared<KVCache>(this);
         }
 
         bool isCausal = config.model.isCausalMask, padding_mask = phase == P_SFT;
-        if (phase != P_CHAT_1) {
+        if (isCUDNN) {  // phase != P_CHAT_1 , P_EVAL_CHAT
 #ifdef __USE_CUDNN__
             cudnn_qkv_forw(this, B, NH, config.n_head_kv(), T, config.head_dim(), config.model.qkv4dnn, isCausal, padding_mask);
             if (!isAtPhase({P_EVAL_, P_CHAT_N, P_EVAL_CHAT})) {

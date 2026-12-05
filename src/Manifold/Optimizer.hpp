@@ -38,20 +38,20 @@ class Optimizer : public std::enable_shared_from_this<Optimizer> {
     Optimizer& operator=(const Optimizer&);
 
    protected:
-    std::string title       = "Optimizer";
-    std::string sTrainStage = "PreTrain";
+    std::string title_       = "Optimizer";
+    std::string sTrainStage_ = "PreTrain";
 
-    OPT_STATUS status = KOIFISH_OK;
+    OPT_STATUS status_ = KOIFISH_OK;
 
-    std::shared_ptr<LivePlot> hLossPlot;
+    std::shared_ptr<LivePlot> hLossPlot_;
 
     void* _ctx = nullptr;
-    std::vector<hGTensor> opt_ps;  //  =_fish->optParams;
-    std::vector<hGTensor> colorTensors;
+    std::vector<hGTensor> opt_ps_;  //  =_fish->optParams;
+    std::vector<hGTensor> colorTensors_;
 
     // std::vector<hFuyou> fuyous;
-    size_t nOptParams     = 0;  // init from Fish::nParams, but maybe vary in differenent case
-    size_t nMostParam     = 0;
+    size_t nOptParams_     = 0;  // init from Fish::nParams, but maybe vary in differenent case
+    size_t nMostParam_     = 0;
     float* _tmp           = nullptr;
     float* prober_host    = nullptr;
     bool just_initialized = false, isAdaptiveSched = false, isGlobalGrad = true;

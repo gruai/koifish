@@ -13,20 +13,20 @@ endif()
 find_package(CUDAToolkit REQUIRED)
 find_package(Threads REQUIRED)
 if(NOT DEFINED CMAKE_CUDA_ARCHITECTURES)
-    set(CMAKE_CUDA_ARCHITECTURES "native")
+    set(CMAKE_CUDA_ARCHITECTURES "89")
 endif()
 
 # ---------------------------------------------------------------- Strata
 set(STRATA_ROOT "${CMAKE_SOURCE_DIR}/third_party/strata" CACHE PATH "Strata source root")
 set(STRATA_BUILD_DIR "${STRATA_ROOT}/build" CACHE PATH "Strata build directory")
-set(STRATA_LIB_NAMES strata_engine strata_kernels strata_kernels_cpu strata_core
-                     strata_spec strata_prefill strata_quant strata_qwen35 strata_pf_own)
-
-set(_archives "")
-foreach(_n IN LISTS STRATA_LIB_NAMES)
-  list(APPEND _archives "${STRATA_BUILD_DIR}/lib${_n}.a")
-endforeach()
-
+# set(STRATA_LIB_NAMES strata_engine strata_kernels strata_kernels_cpu strata_core
+#                      strata_spec strata_prefill strata_quant strata_qwen35 strata_pf_own)
+# set(_archives "")
+# foreach(_n IN LISTS STRATA_LIB_NAMES)
+#   list(APPEND _archives "${STRATA_BUILD_DIR}/lib${_n}.a")
+# endforeach()
+file(GLOB_RECURSE STRATA_LIBS "${STRATA_BUILD_DIR}/lib*.a")
+message(STATUS "BUILD_DIR=${STRATA_BUILD_DIR} LIBS=${STRATA_LIBS}") 
 # CUDA arch for the Strata sub-build: "native" is fine for CMake >= 3.24,
 # otherwise pass a number (e.g. 89) via -DSTRATA_CUDA_ARCH=89
 set(STRATA_CUDA_ARCH "${CMAKE_CUDA_ARCHITECTURES}" CACHE STRING "CUDA arch for Strata")
@@ -41,7 +41,7 @@ endif()
 # Configure + build Strata at *build* time, only if an archive is missing.
 set(_strata_stamp "${STRATA_BUILD_DIR}/.strata_built")
 add_custom_command(
-  OUTPUT ${_archives} "${_strata_stamp}"
+  OUTPUT ${STRATA_LIBS} "${_strata_stamp}"
   COMMAND ${CMAKE_COMMAND} -S "${STRATA_ROOT}/engine" -B "${STRATA_BUILD_DIR}"
           -G "${_strata_gen}"
           -DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE}
@@ -56,7 +56,7 @@ add_custom_command(
   USES_TERMINAL
   VERBATIM)
 
-add_custom_target(strata_build DEPENDS ${_archives})
+add_custom_target(strata_build DEPENDS ${STRATA_LIBS})
 
 # Imported targets so ordering/dependencies are tracked properly
 add_library(strata_all INTERFACE)
@@ -65,7 +65,7 @@ add_dependencies(strata_all strata_build)
 add_compile_definitions(STRATA_VERSION="0.1.57")
 add_compile_definitions(STRATA_ENABLE_CUDA STRATA_HAVE_DFLASH2)
 
-add_library(${PROJECT_NAME} SHARED strata_generate.cpp)
+add_library(${PROJECT_NAME} SHARED s_generate.cpp)
 add_dependencies(${PROJECT_NAME} strata_build)
 target_include_directories(${PROJECT_NAME} PRIVATE "${STRATA_ROOT}/engine/include")
 
@@ -75,10 +75,10 @@ target_include_directories(${PROJECT_NAME} PRIVATE
     "${STRATA_BUILD_DIR}/_deps/strata_llamacpp-src/ggml/include")
 
 target_link_libraries(${PROJECT_NAME} PRIVATE
-    -Wl,--whole-archive ${_archives} -Wl,--no-whole-archive
+    -Wl,--whole-archive ${STRATA_LIBS} -Wl,--no-whole-archive
     CUDA::cuda_driver CUDA::cudart CUDA::cublas
     Threads::Threads
     ${CMAKE_DL_LIBS})
 
-set_property(TARGET ${PROJECT_NAME} APPEND PROPERTY LINK_DEPENDS ${_archives})
+set_property(TARGET ${PROJECT_NAME} APPEND PROPERTY LINK_DEPENDS ${STRATA_LIBS})
 target_link_options(${PROJECT_NAME} PRIVATE -Wl,--no-undefined)

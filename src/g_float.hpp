@@ -26,6 +26,8 @@ using TOKEN_ID = uint32_t;
 // using TOKEN_ID = uint16_t;
 const TOKEN_ID TOKEN_MAX = TOKEN_ID(-1);
 const TOKEN_ID TOKEN_NAN = TOKEN_ID(-1);
+// for (auto [a, b] : section)
+typedef std::vector<std::tuple<int, int>> TOKENS_SECTION;
 
 // Always use unsigned types for bit manipulation!
 using hBITARR = uint8_t*;

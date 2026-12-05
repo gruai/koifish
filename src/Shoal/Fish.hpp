@@ -31,12 +31,12 @@
 
 #include "../Device/EDevice.hpp"
 #include "../Fuzi/Distillation.hpp"
+#include "../Fuzi/WIKI.hpp"
 #include "../Tensor/GeQuant.hpp"
 #include "../Utils/Cache.hpp"
 #include "../Utils/GST_MemBuffer.hpp"
 #include "../Utils/GST_rander.hpp"
-#include "../Utils/GST_util.hpp"
-#include "GoPT.hpp"
+// #include "../Infer/GoPT.hpp"
 #include "Neuron.hpp"
 #include "Prober.hpp"
 #include "TGraph.hpp"
@@ -51,6 +51,7 @@ typedef vector<hFISH> tpSWARM;
 class NLP_AutoRegressive;
 class K_SafeTensors;
 class FeatPicker;
+class GeneratOnPrompt;
 
 struct MixOfModels {
     bool isRes = true, isSiLU = false;
@@ -60,13 +61,13 @@ struct MixOfModels {
     hGTensor embed2w = nullptr;
     hGTensor gat_    = nullptr;
 
-    virtual hGTensor Build(CLI_params& config, void* ctx, hGTensor cur, int flag = 0x0) { return nullptr; }
-    hGTensor Forward(void* ctx, hGTensor cur, hGTensor w);
+    virtual hGTensor Build(CLI_params& config, void* ctx, hGTensor _cur, int flag = 0x0) { return nullptr; }
+    hGTensor Forward(void* ctx, hGTensor _cur, hGTensor w);
 };
 
 struct MixOfSwarm : public MixOfModels {
     virtual void Init(tpSWARM& swarm, void* ctx, int n_embd, int flag = 0x0);
-    hGTensor Build(CLI_params& config, void* ctx, hGTensor cur, int flag = 0x0) override;
+    hGTensor Build(CLI_params& config, void* ctx, hGTensor _cur, int flag = 0x0) override;
 };
 
 class Fish : public std::enable_shared_from_this<Fish> {
@@ -81,21 +82,21 @@ class Fish : public std::enable_shared_from_this<Fish> {
     };
 
    protected:
-    QUANT_FACTORY quants;
-    std::string name;
+    QUANT_FACTORY quants_;
+    std::string name_;
 
     /*  wiki contains knowledge reflect the founation of our world
         wikis[0] is the backbone of FISH
     */
-    vector<hWIKI> wikis;
+    vector<hWIKI> wikis_;
 
-    WIKI* wiki_tutor = nullptr;
+    WIKI* wiki_tutor_ = nullptr;
     bool CopyGensors(hWIKI wiki, int flag);
-    vector<hGTensor> tmpExLogis;
-    WIKI::INDUCT_MODE teach = WIKI::_LOGITS;
+    vector<hGTensor> tmpExLogis_;
+    WIKI::INDUCT_MODE teach_ = WIKI::_LOGITS;
 
     // Generate some results on prompt
-    hGENERATOR gopt = nullptr;
+    shared_ptr<GeneratOnPrompt> gopt_ = nullptr;
 
     //  Ref: 1. isAtPhase 2.SetPhase
     LIFE_PHASE phase       = LIFE_PHASE::P_TRAIN;
@@ -218,21 +219,21 @@ class Fish : public std::enable_shared_from_this<Fish> {
 
     // [todo] refactor with curContextLen/curChatLen
     virtual void GetNeuronBT(int& B, int& T, int flag = 0x0) const;
-    hBATCH curBatch(int, int flag = 0x0);
-    // BATCH_INPUT::NOISE_TYPE curNoiseType(int flag = 0x0) const;
+    hBATCH curBatch(int, int flag = 0x0);    
 
     int curContextLen(CHAT_LENGTH_TYPE type = CHAT_LENGTH_TYPE::RECOMMEND) const;  // for train/infer/chat ...
     int curChatLen(CHAT_LENGTH_TYPE type = CHAT_LENGTH_TYPE::RECOMMEND) const;     // max_sequence_length for chat
+
+    MODEL_TASK curTask(int flag = 0x0) const;
     CHAT_MODE ChatMode(int flag = 0x0) const {
-        if (gopt == nullptr)
+        if (gopt_ == nullptr)
             return CHAT_MODE::YABA;
         if (isLocalInfer) {
             return CHAT_MODE::CHATML_ASSIST;
         } else
             return CHAT_MODE::YABA;
-        // return gopt->ChatMode(flag);
     }
-    bool hasWiki() { return wikis.size() > 0; }
+    bool hasWiki() { return wikis_.size() > 0; }
 
     template <typename T>
     T* GetNeuron(const string& desc, int no = 0, int flag = 0x0) {
@@ -254,9 +255,9 @@ class Fish : public std::enable_shared_from_this<Fish> {
         assert(hOPT != nullptr);
         return hOPT;
     }
-    hGENERATOR GetGenerator() const {
-        assert(gopt != nullptr);
-        return gopt;
+    shared_ptr<GeneratOnPrompt> GetGenerator() const {
+        assert(gopt_ != nullptr);
+        return gopt_;
     }
 
     int GetCurIter(int flag = 0x0) const;
@@ -279,7 +280,7 @@ class Fish : public std::enable_shared_from_this<Fish> {
         return hEDS;
     }
 
-    virtual std::string Name() { return name.c_str(); }
+    virtual std::string Name() { return name_.c_str(); }
     virtual size_t MostMemSize(int typ = 0x0);
     virtual size_t Size(int flag = 0x0) { return ctx_size; }
     virtual size_t nMostNodes() {
@@ -403,7 +404,6 @@ class Fish : public std::enable_shared_from_this<Fish> {
     // 1.chat 2.savetrain
     virtual bool AfterNextStep(int iter, int flag = 0x0);
 
-    virtual std::string GetPrompt(const std::string& prompt_0, const std::string& sys = "", int flag = 0x0);  // 1) template 2)rewrite
     virtual int Chat(int round, int flag = 0x0);
     virtual int ChatOnCoral(hDataToken coral, int flag = 0x0);
 
@@ -467,6 +467,7 @@ class Fish : public std::enable_shared_from_this<Fish> {
     friend class GST_TensorBuffer;
     friend class KoifishApp;
     friend class BubbleApp;
+    friend class SwardFish;
     friend class Maisui;
 };
 

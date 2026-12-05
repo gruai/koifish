@@ -2,28 +2,37 @@
  *  SPDX-FileCopyrightText: Yingshi Chen <gsp.cys@gmail.com>
  *  SPDX-License-Identifier: MIT
  *
- *  \brief
+ *  \brief All paramters defined here
  *  \author Yingshi Chen
  */
 
 #pragma once
 #include <cassert>
-#include <sstream>
 #include <filesystem>
+#include <sstream>
+
 #include "./Utils/GST_log.hpp"
 // #define _nlohmann_json_
 #ifdef _nlohmann_json_
 // #include "./Utils/json/json_fwd.hpp"
 // using JSON = nlohmann::ordered_json;
 #include "./Utils/json/json.hpp"
+
 #else
 #include "./Utils/json/json12.hpp"
 using namespace json11;
-using JSON = json11::Json;
+
 #endif
 #include "./Utils/magic_enum.hpp"
+#include "./g_def_x.hpp"
 #include "./g_float.hpp"
+
+namespace fs = std::filesystem;
 using fPath = std::filesystem::path;
+
+struct CLI_params;
+class GRander;
+class CHAT_SAMPLER;
 
 template <typename T>
 T jKV(const JSON& jConfig, const std::vector<std::string>& keys, T default_value, bool isCLI = true, int flag = 0x0) {
@@ -92,8 +101,22 @@ bool jKV_is(const JSON& jConfig, const std::vector<std::string>& keys, T target,
     return val == target;
 }
 
-bool J_dump(const std::string& path, const JSON& jObj, int flag = 0x0);
+bool jDump(const std::string& path, const JSON& jObj, int flag = 0x0);
 
+// This function needs magic_enum
+template <typename T>
+void STR2ENUM(const std::string& val, T& enum_value, bool allowNull = true, int flag = 0x0) {
+    if (val.empty())
+        return;
+
+    auto result = magic_enum::enum_cast<T>(val, magic_enum::case_insensitive);
+    if (result.has_value()) {
+        enum_value = result.value();
+    } else if (allowNull) {
+    } else {
+        assert(0 && "Invalid val");
+    }
+}
 class CmdLineParser {
    public:
     CmdLineParser(int argc, char** argv) : m_argc(argc), m_argv(argv), m_required(0) {}
@@ -132,6 +155,18 @@ class CmdLineParser {
 
         auto const& value = cmd.value;
         x                 = parse<T>(value);
+        return x;
+    }
+
+    template <typename T>
+    T get_enum(std::string const& name, T& x, bool isRequired = false, int flag = 0x0) const {
+        std::string val;
+        get<std::string>(name,val, isRequired, flag);
+        if(val.empty()){
+            return x;
+        }else{
+            STR2ENUM<T>(val,x);
+        }
         return x;
     }
 
@@ -219,17 +254,11 @@ class CmdLineParser {
 
    public:
     bool koifish_configure(int flag = 0x0);
-    bool bubble_configure(int flag = 0x0);
+    bool bubble_configure(bool isParse, int flag = 0x0);
     bool strata_configure(int flag = 0x0);
 
     friend class CLI_params;
 };
-
-/**
- *  All paramters defined here
- */
-struct CLI_params;
-class GRander;
 
 /*
     生者一过客，
@@ -330,43 +359,6 @@ enum GD_METHOD {
 };
 static std::string GD_NAME[] = {"ADAMw", "SGD", "SGD_v", "SGD_blk_v", "SGD_HYBRID", "LION", "ADAM_MINI", "ADAM_S", "ADAM_GALORE", "MUON"};
 
-enum MODEL_ARCH {
-    _X_,
-    //  next-token prediction(autoregressive transformer with causal attention)
-    NLP_GPT2,
-    NLP_GPT2_char,
-    NLP_LLAMA,
-    NLP_BITNET,
-    NLP_MISTRAL,
-    NLP_MAMBA,
-
-    NTP_QWEN2,
-    NTP_QWEN3,
-    NTP_QWEN38_STRATA,
-    NTP_DEEPSEEK,
-
-    NTP_GUPPY,  // Need redesign after 20260715
-
-    NLP_MOE,  //???
-
-    // Decision Model
-    DECISION_MAISUI,
-
-    // Time Series
-    TIME_MAKOU,
-
-    // MASK Diffusion language model
-    MD_QWEN,  // MASK Diffusion model(QWEN structure with bidirectional attention)
-    MD_AR_QWEN,
-    // NLP_SCORE_char,
-
-    IMAGE_SCORE_,
-
-    VIDEO_SCORE,
-
-    SAM_
-};
-
 // The role of fish in a swarm
 enum MODEL_ROLE {
     COMMON,
@@ -374,6 +366,14 @@ enum MODEL_ROLE {
     SWARM_HEAD,
     SWARM_FOLLOWER,
     BACKBONE_LOGITS,
+};
+
+enum MODEL_TASK {
+    CHAT,
+
+    DECISION_BOOL,
+    RANK,
+    SOLVE,
 };
 
 enum MEM_STRATEGY {
@@ -558,18 +558,18 @@ class MODEL_CARD {
     Sparsing sparse;
 
     FILE_FORMAT_TYPE ckp_format = CKP_KOIFISH;
-
+    MODEL_TASK task             = CHAT;
     // MODEL_ENSEMBLE ensemble = Fuyou_params::FUYOU_BEST;
     ACTIVATION_FUNC fActFFN = SWIG, fActSLP = SWIG;
     INIT_WEIGHT tpInitWeight = INIT_WEIGHT::RANDOM;
 
     std::string pathCheckPoint = "";  // support {"safetensors", "kun"} files in this path
     // sCardPath should be sft.sCardPath
-    std::string sCardPath = "", sTokenBinPath = "";
-    bool onlyTokenizer           = false;
-    // std::string sTokenFolder     = "";
-    std::string sTokenJsonPath   = "";                     // tokenizer.json        or "./assets/tokenizer/tokenizer.json"
-    std::string sTokenConfigPath = "";                     // tokenizer_config.json or "./assets/tokenizer/tokenizer_config.json"
+    std::string sCardPath = "";
+    fPath dirTokenizer;
+    bool onlyTokenizer = false;
+    // std::string sTokenJsonPath   = "";                     // tokenizer.json        or "./assets/tokenizer/tokenizer.json"
+    // std::string sTokenConfigPath = "";                     // tokenizer_config.json or "./assets/tokenizer/tokenizer_config.json"
     std::string sArch, torch_dtype, transformers_version;  //, model_type;
     std::string act_type, norm_type;
     typNUMBER tpWeight = typNUMBER::BF16, tpGradient = typNUMBER::BF16, tpActivation = typNUMBER::BF16;
@@ -888,39 +888,6 @@ struct TRAIN_CARD {
     std::string Desc(int type, int flag = 0x0);
 };
 
-// for (auto [a, b] : section)
-typedef std::vector<std::tuple<int, int>> TOKENS_SECTION;
-// one sample(conversation) in ChatML format(support multi_turn)
-struct ChatML_samp {
-    TOKEN_ID eoc;  // end of conversation
-    bool multi_turn = false;
-    /** <|im_start|>systemis notstrictly required​ in ChatML / Qwen-style SFT!
-     * Most models (Qwen, LLaMA, Mistral) are robust to unseen prefixes if they're short and appear early.The model generalizes:
-            “Oh, there's some text before user — treat it as context.”
-    */
-    bool hasSystemPrompt = true;
-    std::string role;
-    std::string content;
-    TOKENS_SECTION answers;
-    size_t start = (size_t)-1, end = (size_t)-1;
-    ChatML_samp(size_t _start, bool isMulti, TOKEN_ID _eoc) : start(_start), multi_turn(isMulti), eoc(_eoc) {}
-    ChatML_samp(const std::string& r, const std::string& c, int flag = 0x0) : role(r), content(c) {}
-};
-
-enum CHAT_MODE {
-    YABA,
-    CHAT_SMOKE,
-    CHATML_ASSIST,
-    CHATML_THINK,
-};
-
-enum CHAT_LENGTH_TYPE {
-    LIMIT,  // max_sequence_length - Max tokens allowed in inference/chat
-    RECOMMEND,
-    MAX_POSE,  // max_position_embeddings, maybe RoPE positional limit
-    ONLY_1,    //
-};
-
 /** speculative decoding pipeline
  *  1. Multi-Token Prediction
  *  2. DFlash2
@@ -931,77 +898,6 @@ struct SPECULATE_CARD {
     int kernel_capacity = 8;  // GPU kernels are compiled with this fixed maximum token capacity
     int mtp_max_t = 4, spec = 6;
     int nSpecDepth(int nFreeContex, int flag = 0x0);
-};
-
-//  See HF's "generation_config.json"
-struct CHAT_SAMPLER {
-    enum METHOD {
-        TEMPERATURE,
-        // Top_K,
-        Top_P,
-        Min_P,
-        BEAM,
-        // for musk-diffusion-model
-        MD_SNR,
-        MD_PATH_PLAN,
-        MD_DILATE,       // https://arxiv.org/pdf/2506.19037v3
-        MD_DUEL,         // https://arxiv.org/pdf/2603.01367
-        MD_PUMA,         // https://arxiv.org/pdf/2602.10314
-        MD_Speculative,  // https://arxiv.org/pdf/2609.04010
-
-        CONFIDENCE,
-        InfoGAIN,
-    };
-    // SAMPLE is 雕琢/琢磨
-    METHOD tpZhuomo = METHOD::TEMPERATURE;
-    CHAT_MODE mode  = CHAT_MODE::YABA;
-    int test_every  = -1;  // called in training process
-
-    float temperature = 1.0f;  // 0.8–1.2 for open‑ended chat   0.0–0.3 for deterministic tasks(Extraction, classification, routing, SQL, JSON, code generation)
-    //  keeps only the smallest set of tokens whose total probability exceeds p, then renormalizes and samples from that set.
-    float top_p        = 0.95f;  // 0.9~0.95
-    int top_k          = 200;    // 40,50
-    bool ignore_eos    = false;  // ignore EOS token when generating text
-    bool isSampleCPU   = true;
-    bool isTopPFirst   = false;
-    bool isPrefixBlank = false;
-
-    /**1. max_position_embeddings - Hard ceiling on (prompt + generated). But there are extrapolation tricks (NTK scaling, YaRN, PI, etc.).
-     * 2. nSeqLimit = max_sequence_length
-     * 3. max_new_tokens -  generation limit: number of new tokens to generate, independent of prompt length.
-     */
-    int nSeqLimit = 1024, max_position_embeddings = -1;
-    // For example, “This model supports up to 32k context, but quality is best under 8k.” Many (attention, RoPE geometry, weight distribution ...) would affect
-    //
-    int nSeqRecommend = -1;
-
-    int repeat_last_n        = 64;
-    float repeat_penalty     = 1.00f;
-    bool interactive         = false;
-    int32_t interactive_port = -1;
-
-    // most hua(transition) used to sampling a result
-    int most_hua = 1;
-
-    std::string prompt     = "";
-    std::string token_test = "";
-
-    int szBuffer         = 32768;
-    bool enable_thinking = false;  //  true
-
-    std::string prompt_template, system_prompt_template;
-    std::string system_guide;  // A high-priority text to guide system
-    virtual bool Init(CLI_params* hConfig, const JSON& jConfig, int flag = 0x0);
-    virtual bool InitPromptTemplate(CLI_params* hConfig, int flag = 0x0);
-    virtual std::string GetPrompt(const std::string& prompt_0, const std::string& sys = "", int flag = 0x0);
-    virtual bool OnArch(MODEL_ARCH arch, int flag = 0x0);
-
-    bool isInstructModel() {  // Instruct model always has there templates! Base Model may has no template
-        // system_prompt_template.empty()
-        return !prompt_template.empty();
-    }
-
-    std::string toChatML(const std::vector<ChatML_samp>& line, int flag = 0x0);
 };
 
 // users could use this switch to dump more info
@@ -1156,6 +1052,8 @@ static std::map<CheckPoint_Params::STATE_TYPE, std::string> CKP_desc = {
 };
 
 struct CLI_params {
+    CLI_params();
+
     std::string model_title = "";
     std::string title_short = "";
     std::string ModelTitle(int flag = 0x0);
@@ -1250,8 +1148,8 @@ struct CLI_params {
 
     // bool isOnlyGPT = false;
 
-    CHAT_SAMPLER chat_sampler;
-    CHAT_MODE ChatMode() { return chat_sampler.mode; }
+    std::shared_ptr<CHAT_SAMPLER> chat_sampler;
+    // CHAT_MODE ChatMode();
 
     bool passLoadToken    = false;
     bool only_write_model = false;
@@ -1303,7 +1201,6 @@ struct CLI_params {
         std::string val = Get(keys, t);
         return val;
     }
-    
 
     // It is also not easy to change keys in a std::map
     template <typename T>
@@ -1437,17 +1334,3 @@ struct CLI_params {
     std::string GetDataPath(const std::string type, int flag = 0x0);
 };
 
-// This function needs magic_enum
-template <typename T>
-void STR2ENUM(const std::string& val, T& enum_value, bool allowNull = true, int flag = 0x0) {
-    if (val.empty())
-        return;
-
-    auto result = magic_enum::enum_cast<T>(val, magic_enum::case_insensitive);
-    if (result.has_value()) {
-        enum_value = result.value();
-    } else if (allowNull) {
-    } else {
-        assert(0 && "Invalid val");
-    }
-}

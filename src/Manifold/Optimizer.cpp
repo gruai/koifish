@@ -95,7 +95,7 @@ bool Fish::SetPhase(LIFE_PHASE phase_, LIFE_PHASE outer_, int flag) {
             // assert(loader->num_batches == 1);
             break;
         case LIFE_PHASE::P_CHAT_N:
-            _INFO("--- <chat_N@%s> ---", name.c_str());
+            _INFO("--- <chat_N@%s> ---", name_.c_str());
             break;
         case LIFE_PHASE::P_TRAIN:
             curTokenSet = tsTrain;
@@ -162,8 +162,8 @@ bool Optimizer::BatchGrad(int iter, float& fx, int flag) {
         }
 
         GraphCompute(train_loader, _fish->hBackTG);
-        if (status != KOIFISH_OK) {  // Save to kun & exit
-            _ERROR("Optimizer::GraphCompute failed! code=%d. Would dump interal state ...", status);
+        if (status_ != KOIFISH_OK) {  // Save to kun & exit
+            _ERROR("Optimizer::GraphCompute failed! code=%d. Would dump interal state ...", status_);
             _fish->SaveTrain(_fish->config.state, false);  //
             return false;
         }
@@ -191,7 +191,7 @@ int Optimizer::SignStochastic(int nx, CLI_params& config, int flag) {
     if (tpSign <= 0)
         return tpSign;
     if (grad == nullptr) {
-        for (auto hP : opt_ps) {
+        for (auto hP : opt_ps_) {
             size_t ne = tELEM(hP);
             float* g  = (float*)(GradOf(hP)->data);
             for (int64_t i = 0; i < ne; ++i) {
@@ -236,7 +236,7 @@ void OPT_Adam::UpdateParams_V0(int nx, CLI_params& config, int flag) {
 
     if (grad != nullptr) {
         g    = (floatX*)grad->data;  // gradients
-        clip = gClip(nOptParams, g, nullptr);
+        clip = gClip(nOptParams_, g, nullptr);
     }
     auto now = GST_ms();
     beta1h   = sched / (1.0f - powf(adam->beta1, iter));
@@ -246,7 +246,7 @@ void OPT_Adam::UpdateParams_V0(int nx, CLI_params& config, int flag) {
     if (iter == 1)
         _INFO("clip=%g(%g) lr=%g beta1=%g , beta2=%g,  eps=%g , weight_decay=%g\n", 1.0e-6, 0.0, adam->alpha, adam->beta1, adam->beta2, adam->eps, adam->decay);
     {
-        for (auto t : opt_ps) {
+        for (auto t : opt_ps_) {
             // p_decay = ((tDIM(t) >= adam->decay_min_ndim) ? adam->decay : 0.0f) * sched;
             if (t->isRefer() || !t->isParam())
                 continue;
@@ -257,7 +257,7 @@ void OPT_Adam::UpdateParams_V0(int nx, CLI_params& config, int flag) {
             i += tELEM(t);
         }
     }
-    assert(i == nOptParams);
+    assert(i == nOptParams_);
 
     tUpdate = GST_ms() - now;
 }
@@ -302,14 +302,14 @@ int GTensor::Dogleg(int flag) {
         flag = -2;
     }
     assert(needUpdateParam);
-    if (szM > 0)
-        assert(szM >= sizeof(floatX) * size());
-    if (szV > 0)
-        assert(szV >= sizeof(floatX) * size());
+    if (szM_ > 0)
+        assert(szM_ >= sizeof(floatX) * size());
+    if (szV_ > 0)
+        assert(szV_ >= sizeof(floatX) * size());
 
-    hOptimizer hOPT = hFish->GetOptimizer();
+    hOptimizer hOPT = hFish_->GetOptimizer();
     int iter        = hOPT->GetITER();
-    if (iter == last_iter)  // may try dogleg more than once in one optimization step
+    if (iter == last_iter_)  // may try dogleg more than once in one optimization step
         return 0x0;
 
     ADAM_params_ adam = hOPT->TrainParams().adam;
@@ -325,21 +325,21 @@ int GTensor::Dogleg(int flag) {
     }
 
     float grad_scale = (gnorm > adam.gclip) ? adam.gclip / gnorm : 1.0f;
-    if (hFish->config.lars_ratio > 0) {
-        grad_scale = rLARS(grad_scale, hFish->config.lars_ratio, 0x0);
+    if (hFish_->config.lars_ratio > 0) {
+        grad_scale = rLARS(grad_scale, hFish_->config.lars_ratio, 0x0);
     }
-    seed            = hOPT->rRounding.RandInt32();
+    seed_            = hOPT->rRounding.RandInt32();
     hPipeOpt hPipe0 = hOPT->hPipe;
     // hPipeOpt hPipe  = std::make_shared<PIPE_Adamw<floatX, floatMV>>(hOPT.get(), nEle, nEle, nEle, nEle, flags, learning_rate, beta1, beta2, iter, eps, wd);
     // // PIPE_Adamw<floatX, floatMV> pipe(nEle, nEle, nEle, nEle, flags, learning_rate, beta1, beta2, iter, eps, wd, grad_scale, gnorm, seed);
     if (isStrMatch(name, {"model.layers.27.self_attn.q_proj.weight"})) {  // to debug Some strange bug of bit2_distillation
         // Print("old",0,-1);
     }
-    hPipe0->Update(shared_from_this(), wd, grad_scale, seed);
+    hPipe0->Update(shared_from_this(), wd, grad_scale, seed_);
     hPipe0->CU_core(main_stream);
     if (hPipe0->status != KOIFISH_OK) {
-        hOPT->status = hPipe0->status;
-        return hOPT->status;
+        hOPT->status_ = hPipe0->status;
+        return hOPT->status_;
     }
     // Optimizer_update(pipe, main_stream);
     if (isStrMatch(name, {"model.layers.27.self_attn.q_proj.weight"})) {  //
@@ -348,13 +348,13 @@ int GTensor::Dogleg(int flag) {
     if (1) {  // fuyou
         // for(auto t : fuyous)
     }
-    if (hQuant != nullptr) {
+    if (hQuant_ != nullptr) {
     }
 
     if (flag == -2) {
         // Print(name, 1, -1);
     }
-    last_iter = iter;
+    last_iter_ = iter;
     SUM::nDogLeg++;
     return 0;
 }
@@ -493,11 +493,11 @@ Optimizer::RESULT Optimizer::Search(void* ctx, hGTensor loss_, hGTensor target_,
                 // SaveTrain(config.state, true, FSerial::COPY_MMAP);
                 return CANCEL;
             }
-            SignStochastic(nOptParams, config);
+            SignStochastic(nOptParams_, config);
             if (_fish->config.scheduling.isUpdateParamV0()) {
-                UpdateParams(nOptParams, config, 0x0);
+                UpdateParams(nOptParams_, config, 0x0);
             } else {
-                for (auto t : opt_ps) {
+                for (auto t : opt_ps_) {
                     if (t->isRefer())
                         continue;
                     // assert(t->last_stp==GetITER());
@@ -525,7 +525,7 @@ Optimizer::RESULT Optimizer::Search(void* ctx, hGTensor loss_, hGTensor target_,
         result = DID_NOT_CONVERGE;
     }
     double b = t / 1.0e6 * config.nTokenInBatch();
-    _INFO("[%s]: End of all epochs. nEpoch=%d nIter=%d(%d) nToken=%.5g(M)\n", sTrainStage.c_str(), train_epochs + 1, t, iter0, b);
+    _INFO("[%s]: End of all epochs. nEpoch=%d nIter=%d(%d) nToken=%.5g(M)\n", sTrainStage_.c_str(), train_epochs + 1, t, iter0, b);
     return result;
 }
 
@@ -545,7 +545,7 @@ double Optimizer::GraphCompute(hSampNanny hLoader, hTGraph hTG, int flag) {
 
     isBackward = false;
     _fish->ForwardOnRLS(iter, 0x0);
-    // g_dump_level = ENV2VAL<int>("STRATA_VERIFY_DEBUG");
+    // g_dump_level = ENV2VAL<int>("KOIFISH_DUMP_LEVEL");
     
     if (_fish->isAtPhase({LIFE_PHASE::P_CHAT_1, LIFE_PHASE::P_CHAT_N, LIFE_PHASE::P_PREFILL})) {
     } else {
@@ -612,7 +612,7 @@ float Optimizer::EvaluateSamps(hSampNanny loader, int iter, int flag) {
         if (_fish->isLocalInfer) {  // config.isOnlyGPT
             return ee;
         }
-        if (_fish->wikis.size() > 0)  // too long
+        if (_fish->wikis_.size() > 0)  // too long
             break;
     }
     mean_loss /= nB;
@@ -634,8 +634,8 @@ string StepInfos::STEP::Info(int flag) {
 void StepInfos::AfterStep(int iter, int flag) {
     assert(hOpt != nullptr);
     StepInfos::STEP step(hOpt->loss_after, iter, hOpt->train_epochs, hOpt->last_lr, hOpt->g_step, SUM::tX1, hOpt->millis_per_iter);
-    if (!hOpt->colorTensors.empty()) {
-        for (auto t : hOpt->colorTensors) {
+    if (!hOpt->colorTensors_.empty()) {
+        for (auto t : hOpt->colorTensors_) {
             std::string key = t->Alias(0x0);
             step.details[key].push_back(t->disq.sProber);
         }
@@ -682,10 +682,10 @@ float Optimizer::UpdateLossCurve(int flag) {
 
     trainInfos().AfterStep(iter);
 #ifdef __USE_LIVEPLOT__
-    if (hLossPlot != nullptr) {
-        hLossPlot->push_train(iter, loss_after);
+    if (hLossPlot_ != nullptr) {
+        hLossPlot_->push_train(iter, loss_after);
         // hLossPlot->push_param(iter, "lr", (float)last_lr);
-        hLossPlot->push_param(iter, "|w|_head", (float)g_step);  // slingshot mechanism
+        hLossPlot_->push_param(iter, "|w|_head", (float)g_step);  // slingshot mechanism
 
         char buf[128];
         std::snprintf(buf, sizeof buf, "lr=3e-4   batch=64   %d/%d steps", iter, iter);
@@ -779,23 +779,23 @@ void Optimizer::AfterBuild(int flag) {
 void Optimizer::BeforeTrain(hGTensor tokens_, int flag) {
 #ifdef __USE_LIVEPLOT__
     if (DEBUG.verLivePlot > 0) {
-        string title = _sLOG("%s(%lldk)%s    %s", _fish->Name().c_str(), nOptParams / 1000, TrainParams().Desc(0x0).c_str(), GST_timeStr().c_str());
-        hLossPlot    = std::make_shared<LivePlot>(title);
-        hLossPlot->save_png_on_stop("./Koifish_train_curve.png");
-        hLossPlot->start();
+        string title = _sLOG("%s(%lldk)%s    %s", _fish->Name().c_str(), nOptParams_ / 1000, TrainParams().Desc(0x0).c_str(), GST_timeStr().c_str());
+        hLossPlot_    = std::make_shared<LivePlot>(title);
+        hLossPlot_->save_png_on_stop("./Koifish_train_curve.png");
+        hLossPlot_->start();
     }
 #endif
     first_iter = iter;
 
     auto& adam        = _fish->config.common.adam;  // TrainParams().
-    adam.n_parameters = nOptParams;
+    adam.n_parameters = nOptParams_;
 
-    opt_ps        = _fish->optParams;
-    nMostParam    = 0;
+    opt_ps_        = _fish->optParams;
+    nMostParam_    = 0;
     size_t offset = 0x0;
-    for (auto t : opt_ps) {  //  Init @AfterBuild
-        t->offset = nMostParam;
-        nMostParam += tELEM(t);
+    for (auto t : opt_ps_) {  //  Init @AfterBuild
+        t->offset = nMostParam_;
+        nMostParam_ += tELEM(t);
         // ps->offset = offset;
         offset += t->nByte();
     }
@@ -808,7 +808,7 @@ void Optimizer::BeforeTrain(hGTensor tokens_, int flag) {
     }
     // adam.decay = 0.1;      //very high for GPT2 Model
     InitOnCUDA(1);
-    assert(nMostParam >= nOptParams);
+    assert(nMostParam_ >= nOptParams_);
     assert(_fish->config.common.nMostIter > 0);
 
     Head4Token* cls   = _fish->GetNeuron<Head4Token>("Head4Token", 0);
@@ -816,11 +816,11 @@ void Optimizer::BeforeTrain(hGTensor tokens_, int flag) {
 
     switch (_fish->phase) {
         case LIFE_PHASE::P_TRAIN:
-            sTrainStage = "PreTrain";
+            sTrainStage_ = "PreTrain";
             break;
         case LIFE_PHASE::P_SFT:
             _fish->config.sft.Dump(0x0);
-            sTrainStage = "SFT";
+            sTrainStage_ = "SFT";
             if (adam.alpha < 1.0e-5 || adam.alpha > 3.0e-5) {
                 _WARN(
                     "The learning rate(%g) does not alight with common industry practices(%g - %g). Maybe %g is better for full-parameter fine-tuning (SFT) of "
@@ -833,9 +833,9 @@ void Optimizer::BeforeTrain(hGTensor tokens_, int flag) {
             break;
     }
     if (!DEBUG.filterColor.empty()) {
-        for (auto tensor : opt_ps) {
+        for (auto tensor : opt_ps_) {
             if (G_Has_(tensor->name, DEBUG.filterColor)) {
-                colorTensors.push_back(tensor);
+                colorTensors_.push_back(tensor);
                 tensor->color = GTensor::COLOR_PROBER;
             }
         }
@@ -850,7 +850,7 @@ void Optimizer::BeforeTrain(hGTensor tokens_, int flag) {
 
     if (DEBUG.watch_Tensors > 0) {
         TENSOR_WATCH watch(_fish, "embed_tokens");
-        WatchWeights(watch, opt_ps, {"embed_tokens"}, 0x0);  //"k_proj.weight"        up_proj.weight
+        WatchWeights(watch, opt_ps_, {"embed_tokens"}, 0x0);  //"k_proj.weight"        up_proj.weight
     }
     if (_fish->isModel({NTP_QWEN2, NTP_QWEN3, MD_QWEN, MD_AR_QWEN})) {
         g_dump_level = DEBUG.dump_TensorDetail + 1;  // hack
@@ -898,7 +898,7 @@ void OPT_Muon::BeforeTrain(hGTensor tokens_input, int flag) {
     MUON_params_* muon = &(_fish->config.common.muon);
     muon->ldAB         = 0;
     string sNames;
-    for (auto t : opt_ps) {
+    for (auto t : opt_ps_) {
         if (muon->isAdamW(t.get()))
             continue;
         tMuons.push_back(t);
@@ -952,27 +952,27 @@ size_t TGraph::Prepare4Train(void* ctx_, GD_METHOD tpGD, int flag) {
 void Optimizer::Prepare(size_t nx_, int flag) {
     // assert(nx_>=0);
     iter                        = 0;
-    nOptParams                  = nx_;
+    nOptParams_                  = nx_;
     just_initialized            = true;
     double s                    = 0;
     size_t nz                   = 0;
     NLP_AutoRegressive* dolphin = dynamic_cast<NLP_AutoRegressive*>(_fish);
-    if (nOptParams > 0) {
+    if (nOptParams_ > 0) {
         if (_fish->isTrain()) {
             if (isGlobalGrad) {
-                assert(nOptParams < INT_MAX);
-                grad = GT(_fish, typNUMBER::F32, {(int)(nOptParams)}, 0x0, "grad of Optimizer");
+                assert(nOptParams_ < INT_MAX);
+                grad = GT(_fish, typNUMBER::F32, {(int)(nOptParams_)}, 0x0, "grad of Optimizer");
             }
 
             nz = _fish->hBackTG->Prepare4Train(_ctx, tpGD);
-            s  = nz * 1.0 / nOptParams;
+            s  = nz * 1.0 / nOptParams_;
             // gimap = _fish->hBackTG->gimap;
         }
         // train_loader->Init(dolphin,"Train",false);     //train_loader->Prepare(this);
     }
 
     if (_fish->isTrain())
-        _tmp = new float[nOptParams]();
+        _tmp = new float[nOptParams_]();
     // val_loader->Init(dolphin,"Eval",false);            //val_loader->Prepare(this);
 }
 
@@ -1084,7 +1084,7 @@ void Optimizer::Dump(int typ) {
     _fish->memBuffer->Dump(0x0);
 
     auto train_params = TrainParams();
-    _INFO("======== %s nEopch=%d most_iter=%d\n", sTrainStage.c_str(), train_params.n_epochs, train_params.nMostIter);  
+    _INFO("======== %s nEopch=%d most_iter=%d\n", sTrainStage_.c_str(), train_params.n_epochs, train_params.nMostIter);  
     fflush(stdout);
     RLS_BP* hRLS = _fish->curDevice()->GetScheduler<RLS_BP>();
     hRLS->Dump(typ);
@@ -1115,8 +1115,8 @@ void Optimizer::Dump(int typ) {
     if (!HIERARCH_LorAB::sNeurons.empty()) {
         _INFO("[H_LoAB] neurons={%s}\n", HIERARCH_LorAB::sNeurons.c_str());
     }
-    if (!colorTensors.empty()) {
-        _INFO("[COLOR] tensors={%d} {%s ...}\n", colorTensors.size(), colorTensors[0]->Alias().c_str());
+    if (!colorTensors_.empty()) {
+        _INFO("[COLOR] tensors={%d} {%s ...}\n", colorTensors_.size(), colorTensors_[0]->Alias().c_str());
     }
 
     // if(NOT_DUMP())  return;
@@ -1131,13 +1131,13 @@ void Optimizer::Dump(int typ) {
     if (hAR_quant != nullptr)
         hAR_quant->Dump(typ);
     int nG0 = 0;
-    for (auto t : opt_ps) {
+    for (auto t : opt_ps_) {
         if (BIT_TEST(t->flags, GTensor::F_TMP_GRAD)) {
             nG0++;
         }
     }
     size_t nFixed = _fish->nFixParams;
-    _INFO("$$$$$$$$ nParams = %ld(%.6gM, nT=%ld nG0=%d) nFixParams = %ld(%.6g)M\n", nOptParams, nOptParams / 1.0e6, opt_ps.size(), nG0, nFixed, nFixed / 1.0e6);
+    _INFO("$$$$$$$$ nParams = %ld(%.6gM, nT=%ld nG0=%d) nFixParams = %ld(%.6g)M\n", nOptParams_, nOptParams_ / 1.0e6, opt_ps_.size(), nG0, nFixed, nFixed / 1.0e6);
 
     _fish->config.distill.Dump(0x0);
 
@@ -1159,7 +1159,7 @@ void OPT_Muon::Dump(int typ) {
     Optimizer::Dump(typ);
     auto muon = TrainParams().muon;
 
-    _INFO("[OPT_Muon]\tnT=%ld muon_params=%ld(%.3g)\n", tMuons.size(), nmParams, nmParams * 1.0 / nOptParams);
+    _INFO("[OPT_Muon]\tnT=%ld muon_params=%ld(%.3g)\n", tMuons.size(), nmParams, nmParams * 1.0 / nOptParams_);
     muon.Dump(0x0);
     fflush(stdout);
 }
@@ -1214,7 +1214,7 @@ double SampNanny::QiWu(DL_BATCH_UPATE tpBatch, int flag) {
             _TIME_INFO("remain=", tRemain), _INFO("        ");
         }
         if ((tCur - tic) / 1.0e3 > DEBUG.Time_most) {
-            _WARN("\n \t%d/%d SampNanny::Evaluate Out of time(%.3gs)\n", i, nMost, DEBUG.Time_most);
+            _WARN("\n \t%d/%d SampNanny::QiWu Out of time(%.3gs)\n", i, nMost, DEBUG.Time_most);
             break;
         }
     }
@@ -1230,8 +1230,8 @@ double SampNanny::QiWu(DL_BATCH_UPATE tpBatch, int flag) {
             if (hOPT != nullptr) {
                 UpdateStepInfos(iiLoss.average, nB);
 #ifdef __USE_LIVEPLOT__
-                if (hOPT->hLossPlot != nullptr) {
-                    hOPT->hLossPlot->push_eval(iter, iiLoss.average);
+                if (hOPT->hLossPlot_ != nullptr) {
+                    hOPT->hLossPlot_->push_eval(iter, iiLoss.average);
                     char buf[128];
                     std::snprintf(buf, sizeof buf, "lr=3e-4   batch=64   %d/%d steps", iter, iter);
                     // hOPT->hLossPlot->set_status(buf);

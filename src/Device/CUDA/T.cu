@@ -307,11 +307,11 @@ double GTensor::SetDataX(floatX* param_0, bool checkErr, int flag) {
         case typNUMBER::BOOL1:
         case typNUMBER::T_SIGN:
         case typNUMBER::Q4: {
-            TASKA_quant<floatX> task_q(this, hQuant, main_stream);
+            TASKA_quant<floatX> task_q(this, hQuant_, main_stream);
             floatX* wX = param_0;
             // assert(param_0 == shadoW);
-            if (hQuant->isRTN()) {
-                assert(hQuant->params.type == RTN);
+            if (hQuant_->isRTN()) {
+                assert(hQuant_->params.type == RTN);
                 if (isDump) {
                     Print("BeforeQuant", 0, -1);
                     PrintTensor<floatX>("wX", wX, true, N, 1, 1, 1, -1);
@@ -343,7 +343,7 @@ double GTensor::SetDataX(floatX* param_0, bool checkErr, int flag) {
                 }
 #endif
                 //  gBUFF->tmpTernary->Print(sX.empty() ? name : sX, 0x0, -1, nRow * nCol);
-            } else if (hQuant->params.type == KV_PolarQuant) {
+            } else if (hQuant_->params.type == KV_PolarQuant) {
                 assert(0);
             } else {  //
             }

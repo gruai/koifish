@@ -37,7 +37,7 @@ option(K_TESTING                    "KOIFISH: Do some testing"               OFF
 option(K_WATCHING                   "KOIFISH: Do some watching"              OFF)
 option(K_LIVEPLOT                   "KOIFISH: Plot learning curves"          ON)
 option(K_STRATA                     "KOIFISH: Enable STRATA"                 ON)
-
+option(K_WEBVIEW                    "KOIFISH: Enable WEBVIEW"                 ON)
 # option(K_USE_CUFILE "Enable cuFile support for optimized file I/O" OFF)
 # option(K_USE_NVML "Enable nvml support for detailed GPU stats reporting" OFF)
 # option(K_USE_MPI "Enable MPI backend for multi-GPU support" OFF)
@@ -71,6 +71,7 @@ endif()
 # )
 add_compile_definitions(_TENSOR_G_)
 set(FISH_INC ${CMAKE_SOURCE_DIR}/src/Manifold/ ${CMAKE_SOURCE_DIR}/src/TokenSet/ ${CMAKE_SOURCE_DIR}/src/Utils/ )
+find_package(CURL REQUIRED)
 find_package(Threads REQUIRED)
 
 if(K_USE_OPENMP)
@@ -171,10 +172,22 @@ if(K_STRATA)
     # message(STATUS "STRATA_ROOT = ${STRATA_ROOT}")
     # set(MORE_INC ${MORE_INC} ${STRATA_ROOT}/include/ )
     # set(strata_sources ${CMAKE_CURRENT_SOURCE_DIR}/src/Infer/strata_generate.cpp) 
-    add_compile_definitions(_USE_STRATA_ _KOIFISH_MASTER_)
+    add_compile_definitions(_USE_STRATA_ )
     # set(STRATA_LIB -Wl,--start-group ${_SLIB}_core.a ${_SLIB}_engine.a ${_SLIB}_kernels.a ${_SLIB}_kernels_cpu.a -Wl,--end-group)
     # set(_SLIB ${CMAKE_CURRENT_SOURCE_DIR}/third_party/strata/src/cys/build/)    
     # set(STRATA_LIB -Wl,--start-group ${_SLIB}libswardfish.so -Wl,--end-group)
+else()
+endif()
+
+if(K_WEBVIEW)
+    add_compile_definitions(_USE_WEBVIEW_)
+    find_package(PkgConfig REQUIRED)
+    pkg_check_modules(WEBVIEW_DEPS REQUIRED IMPORTED_TARGET gtk4 webkitgtk-6.0)
+    
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ui.html)
+    file(READ ${CMAKE_CURRENT_SOURCE_DIR}/assets/ui_main.html UI_HTML)
+    file(WRITE ${CMAKE_CURRENT_SOURCE_DIR}/assets/ui_html.h "static const char* UI_HTML = R\"~~~(${UI_HTML})~~~\";\n")
+    set(VIEW_LIB PkgConfig::WEBVIEW_DEPS)
 else()
 endif()
 
@@ -195,6 +208,7 @@ message(STATUS "KOIFISH cc=${DELTA_cc} CXX=${MY_CXX_STANDARD} SHARED = ${BUILD_S
 
 add_subdirectory(src/Tensor)
 add_subdirectory(src/Shoal)
+add_subdirectory(src/Infer)
 add_subdirectory(src/Manifold)
 add_subdirectory(src/Decision)
 add_subdirectory(src/Fuzi)
@@ -205,7 +219,7 @@ add_subdirectory(src/Utils/oniguruma)
 
 
 set(sources   ${manifold_sources} ${decision_sources} ${util_sources} ${tensor_sources} ${kernel_sources} ${cheby_sources} ${watch_sources} ${Fuzi_sources} ${ggex_sources} ${device_sources} ${model_sources} 
-    ${token_sources} ${mort_sources} ${blas_sources} ${dynamics_sources} ${strata_sources} ${TEST_SRCS} )
+    ${token_sources} ${mort_sources} ${blas_sources} ${dynamics_sources} ${strata_sources} ${infer_sources} ${TEST_SRCS} )
 add_executable(koifish ${CMAKE_CURRENT_SOURCE_DIR}/src/koifish.cpp ${sources} )
 add_executable(bubble ${CMAKE_CURRENT_SOURCE_DIR}/src/bubble.cpp ${sources} )
 # add_executable(pangpi ${CMAKE_CURRENT_SOURCE_DIR}/src/pangpi.cpp ${sources} )
@@ -216,7 +230,7 @@ target_link_libraries(prog_deps
   INTERFACE
     ${X11_LIBRARIES}
     ${GG_LIB}    ${OPENBLAS_LIB}  ${WATCH_LIB}   ${TVM_LIB}    ${GFLAGS_LIBRARIES} ${ARROW_LIB}
-    ${NPU_LIB}   ${GBDT_LIB} ${STRATA_LIB}
+    ${NPU_LIB}   ${GBDT_LIB} ${STRATA_LIB}    ${VIEW_LIB}
     onig curl
     Threads::Threads
 )

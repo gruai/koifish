@@ -248,11 +248,9 @@ Head4Token::Head4Token(Fish* hG_, const std::string& key_, const JSON& jit, int 
     ignore_token = hFish->hDict->S._pad;
 
     padded_nCls = (hFish->config.model.isPaddedCls) ? ceil(nCls / 128.0) * 128 : nCls;
-    // reduce memory & some float error
-    // if (hFish->config.model.preLogits_dB < 0)
-    //     dB = B;
-    // else
-    //     dB = hFish->config.model.preLogits_dB;
+    if (hFish->isModel({NTP_QWEN38_STRATA})) {
+        // T is large >=64K
+    }
 
     verHeadLoss = hFish->config.kernels.verHeadLoss;
 
@@ -294,8 +292,15 @@ bool Head4Token::BuildPrelogist(int flag) {
     int ldV = std::max(padded_nCls, B / dB4Logits() * latent * 2), dB4L = dB4Logits();
     if (padded_nCls == 66)  // hack for charset
         ldV = std::max(padded_nCls, latent * 1280);
-    if (/*hFish->isLocalInfer &&*/ hFish->isAtPhase(P_CHAT_1)) {
+    if (hFish->isAtPhase({P_CHAT_1})) {
         preLogits = GT(hFish, tpL, {padded_nCls}, 0x0, "preLogits");
+        // preLogits->flags |= GTensor::F_HOSTDATA;
+        preLogits->Alloc(0x0, SRC_LOC, flag);
+    } else if (hFish->isAtPhase({P_EVAL_CHAT})) {
+        if (hFish->isModel({NTP_QWEN38_STRATA})) {
+            preLogits = GT(hFish, tpL, {padded_nCls}, 0x0, "preLogits");
+        } else  //hack for only1Token
+            preLogits = GT(hFish, tpL, {ldV, T, dB4Logits()}, 0x0, "preLogits");
         // preLogits->flags |= GTensor::F_HOSTDATA;
         preLogits->Alloc(0x0, SRC_LOC, flag);
     } else {
@@ -338,11 +343,15 @@ bool Head4Token::Build(int flag) {
     nzLoss   = B * T;
     hostLoss = new float[nzLoss];
     // isTarget_1 always true @SampNanny::Samp2Batch
-    target = std::make_shared<huTensor>(hFish, "target", sp2, typNUMBER::I32, false);
+    if (hFish->isTrain()) {
+        target = std::make_shared<huTensor>(hFish, "target", sp2, typNUMBER::I32, false);
+    } else {
+        target = std::make_shared<huTensor>(hFish, "target", sp2, typNUMBER::I32, false);
+    }
     target->Alloc();
-    // hFish->InitGensor(nullptr,"target",target,false);
     hFish->target_label = target;
-    out                 = std::make_shared<huTensor>(hFish, "loss", sp2, typNUMBER::F32, false);
+
+    out = std::make_shared<huTensor>(hFish, "loss", sp2, typNUMBER::F32, false);
     BIT_SET(out->flags, GTensor::F_LOSS);
 
     delta = gBUFF->bt4c;  // !=gBUFF->delta
@@ -1031,8 +1040,8 @@ int GeNeuron::SetGuoke(GeNeuron* hGuoke_, bool isX, int flag) {
         assert(t != gSrc[i]);
         if (t->isParam()) {
             assert(gSrc[i]->isParam());
-            t->fuyous.push_back(gSrc[i]);
-            gSrc[i]->fuyous.push_back(t);
+            t->fuyous_.push_back(gSrc[i]);
+            gSrc[i]->fuyous_.push_back(t);
             if (hFish->config.fuyou.paramIsGuoke && BIT_TEST(t->flags, GTensor::F_RELOAD)) {
                 DEBUG_HERE;
             } else

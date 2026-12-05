@@ -33,7 +33,7 @@ class KoifishApp : public GST_Application {
     virtual ~KoifishApp() {}
 
     bool ParseCmdline(int flag = 0x0) override {
-        bool success = cli_parser.koifish_configure();
+        bool success = cli_parser_.koifish_configure();
         if (!success)
             return false;
 
@@ -42,9 +42,9 @@ class KoifishApp : public GST_Application {
 
     int Swim() override {
         vector<hWIKI> wikis;  // reserved for hybrid llm training
-        fish = Fish::MakeInstance("Fish_", params, wikis, MODEL_ROLE::COMMON, 0x0);
+        fish = Fish::MakeInstance("Fish_", params_, wikis, MODEL_ROLE::COMMON, 0x0);
         if (fish == nullptr) {
-            _ERROR("[APP] %s is nullptr!!!", name.c_str());
+            _ERROR("[APP] %s is nullptr!!!", meta_.name.c_str());
             return KOIFISH_NULL_FISH;
         }
         switch (fish->phase) {

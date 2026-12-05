@@ -14,6 +14,7 @@
 #include "../Utils/GST_hashmap.hpp"
 #include "../Utils/GST_obj.hpp"
 #include "../g_float.hpp"
+
 using namespace std;
 
 typedef std::vector<TOKEN_ID> TOKENS;
@@ -29,6 +30,8 @@ struct LiteralSet {
     bool Find(std::string_view text, size_t from, size_t& start, size_t& len, TOKEN_ID& id) const;
 };
 struct TOKEN_Special {
+    virtual ~TOKEN_Special() {}
+
     int _pad  = -1;
     int _mask = -1;
     // [noise]/[riddle] indicator in training & infer of diffusion lm. Although many AR llm model has a special token for mask, like ""mask_token": "<M>" in
@@ -195,6 +198,14 @@ class GTokenizer {
     virtual bool DoSomeTest(int flag = 0x0);
     virtual bool CheckSpecialTokens(bool isAllowNone, int flag = 0x0);
 
+    // Set Jinja(Chat Template)
+
+    // Apply Jinja(Chat Template)
+    // virtual std::string ApplyJinja(const ChatMessages& messages, bool add_generation_prompt = true) const;
+    // virtual std::string ApplyJinja(const std::string& json_str, bool add_generation_prompt = true) const;
+    //  1) template(+sys) 2)rewrite
+    // virtual std::string GetSysPrompt(const std::string& prompt_0, const std::string& sys = "", int flag = 0x0) const;
+
     virtual std::string Dump(int type, int flag = 0X0) const;
 
     std::string decode_one(int prev_token, int token) const;
@@ -205,6 +216,7 @@ class GTokenizer {
     friend class Tokenset_PARQUET;
     friend class Tokenset_TEXT;
     friend class Tokenset_JSONL;
+    friend class Tokenset_Minimind;
     friend class GlobTokenset;
     friend class SampNanny;
     friend class Fish;
@@ -217,6 +229,7 @@ class HF_Tokenizer : public GTokenizer {
    protected:
     bool InitVocab(CSTRING& path, int flag = 0x0);
     bool InitFromFiles(Fish* dolphin, int flag = 0x0) override;
+    int SomeTests(int type, int flag = 0x0);
 
    public:
     HF_Tokenizer();
@@ -250,18 +263,11 @@ class HF_Tokenizer : public GTokenizer {
     std::string id_to_token(int id) const;
     // int nVocab(int flag = 0x0) const override;
 
-    // Special Token Accessors
+    // Special Token Accessors - should merge to GTokenizer::CheckSpecialTokens
     int pad_token_id() const;
     int bos_token_id() const;
     int eos_token_id() const;
     int unk_token_id() const;
-
-    // --- Chat Template ---
-    void set_chat_template(const std::string& template_str);
-
-    std::string apply_chat_template(const ChatMessages& messages, bool add_generation_prompt = true) const;
-
-    std::string apply_chat_template(const std::string& json_str, bool add_generation_prompt = true) const;
 
     // --- Loading ---
     bool load_from_json_str(const std::string& json_content);
@@ -353,9 +359,7 @@ class CDict_CHAR : public GTokenizer {
     std::string T2STR(TOKEN_ID tok, int flag = 0x0);
 };
 
-void DumpTokens(hTokenizer hDict, const TOKENS& tokens, int nPad, int flag = 0x0);
-bool Tokens2Samp_Chatml(hTokenizer hDict, const TOKENS& tokens, size_t& pos, ChatML_samp& meta, bool multi_turn, int flag = 0x0);
-
+void DumpTokens(hTokenizer hDict, const TOKENS& tokens, int nX, int flag = 0x0);
 // namespace tokenizer {
 
 class AutoTokenizer {

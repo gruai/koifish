@@ -322,15 +322,14 @@ void read_stdin(const char* guide, char* buffer, size_t bufsize) {
 }
 
 std::string FILE2STR(const std::string& fPath, size_t nzMost, int flag) {
-    try {
-        /* std::ios::binary is not joking! On Windows, when you open a file in text mode (default without std::ios::binary):
-                \r\n (CRLF - Windows line endings) → converted to \n
-                0x1A (Ctrl+Z) → treated as EOF marker
-                This can corrupt or truncate your data
-    */
+    /*try {
+        //  std::ios::binary is not joking! On Windows, when you open a file in text mode (default without std::ios::binary):
+        //         \r\n (CRLF - Windows line endings) → converted to \n 0x1A (Ctrl+Z) → treated as EOF marker. This can corrupt or truncate your data
         std::ifstream f(fPath, std::ios::in | std::ios::binary);
-        if (!f.is_open())
-            throw std::runtime_error("Cannot open file: " + fPath);
+        if (!f.is_open()){
+        _ERROR("<<<<<<< FILE2STR failed @%s\n", fPath.c_str());
+        return "";
+    }
         // Get size
         f.seekg(0, std::ios::end);
         std::streamsize size = f.tellg();
@@ -345,8 +344,8 @@ std::string FILE2STR(const std::string& fPath, size_t nzMost, int flag) {
         return s;
     } catch (const std::exception& e) {  // Re-throw with context
         throw std::runtime_error(std::string("load_txt failed: ") + e.what());
-    }
-    /*std::string info;
+    }*/
+    std::string info;
     std::ifstream file(fPath);
     if (!file.is_open()) {
         _ERROR("<<<<<<< FILE2STR failed @%s\n", fPath.c_str());
@@ -358,7 +357,7 @@ std::string FILE2STR(const std::string& fPath, size_t nzMost, int flag) {
     info = buffer.str();
     file.close();
 
-    return info;*/
+    return info;
 }
 
 bool STR2FILE(const std::string& fPath, const std::string& info, std::ofstream::openmode mode, int flag) {

@@ -10,7 +10,6 @@
 #include <algorithm>
 #include <fstream>
 #include <iostream>
-#include <regex>
 #include <string>
 #include <vector>
 #ifdef _USE_UNICODE_
@@ -18,8 +17,11 @@
 #endif
 #include <memory>
 
+#include "../Infer/Infer.hpp"
 #include "../Shoal/gLLM.hpp"
 #include "Dictionary.hpp"
+
+namespace fs = std::filesystem;
 
 #ifdef _USE_SENTENCEPIECE_
 #include <sentencepiece_processor.h>
@@ -47,18 +49,6 @@ std::wstring utf8_to_wstring(const std::string& str) {
     std::wstring_convert<std::codecvt_utf8<wchar_t>, wchar_t> converter;
     return converter.from_bytes(str);
 }
-
-template <std::ctype_base::mask mask>
-class IsNot {
-    std::locale myLocale;
-    std::ctype<char> const* myCType;
-
-   public:
-    IsNot(std::locale const& l = std::locale()) : myLocale(l), myCType(&std::use_facet<std::ctype<char>>(l)) {}
-    bool operator()(char ch) const { return !myCType->is(mask, ch); }
-};
-
-typedef IsNot<std::ctype_base::space> IsNotSpace;
 
 #ifdef _USE_UNICODE_
 bool isPunctuation(UChar32 charCode) {
@@ -274,8 +264,8 @@ bool GTokenizer::isValid(bool allowEmpty, int flag) const {
         _WARN("[DICT] Invalid \"%s\" with null vocab!", name.c_str());
         return allowEmpty;
     }
-    std::string sFirst = T2STR(TOKEN_ID(0));
-    if (sFirst.empty()) {  // sometimes, hDict->vocab.resize(151936) only has an empty vocab table
+    std::string sFirst = Decode({0}, false);  // T2STR(TOKEN_ID(0));
+    if (sFirst.empty()) {                     // sometimes, hDict->vocab.resize(151936) only has an empty vocab table
         _WARN("[DICT] \"%s\" is an empty vocab table(len=%d)!", name.c_str(), nVocab());
         if (!allowEmpty)
             return false;
@@ -434,12 +424,11 @@ std::string TOKEN_Special::Dump(int type, int flag) const {
 }
 
 std::string GTokenizer::Dump(int type, int flag) const {
-    //_INFO("[Dict] nVocab=%d %s special=%ld @\"%s\"\n", nV, S.Dump(0x0).c_str(), special_tokens.size(), pathTokenJson.c_str());
     char buf[KOIFISH_MOST_LOG];
-    size_t nSpecial = 0;   //special_tokens.size()
+    size_t nSpecial = 0;  // special_tokens.size()
     switch (type) {
         default:
-            sprintf(buf, "[DICT_\"%s\"] nVocab=%ld(nAdd=%d dialect=%ld) %s special=%ld", name.c_str(), vocab.size(), nAddedToken, mapT2T.size(),
+            sprintf(buf, "[DICT_\"%s\"] nVocab=%ld(nAdd=%d dialect=%ld) %s special=%ld\n", name.c_str(), vocab.size(), nAddedToken, mapT2T.size(),
                     S.Dump(0x0).c_str(), nSpecial);
     }
     return buf;
@@ -608,59 +597,6 @@ std::string LoadBytesFromFile(const std::string& path) {
     fs.read(data.data(), size);
     return data;
 }
-/*  Deprecated since 20260721!
-bool GTokenizer_QWEN3::LoadBin(Fish* dolphin, int flag) {
-    try {
-        char tmp_word[MAX_TOKEN_LENGTH];
-        string sRoot          = config.model.sCardPath;
-        string tokenizer_path = config.model.sTokenBinPath;
-        int vocab_size        = config.model.pad_vocab_size;
-        if (!VERIFY_DIR_EXIST(tokenizer_path)) {
-            _WARN("[DICT] tokenizer_path@ (\"%s\") is invalid! This would not affect the training, but the lack of tokenizer would make decode impossible.\n",
-                  tokenizer_path.c_str());
-            // exit(KOIFISH_LOAD_TOKENIZER);
-            return false;
-        }
-
-        assert(vocab_size > 0);
-        FILE* file = fopen(tokenizer_path.c_str(), "rb");
-        if (file == NULL) {
-            _ERROR("[DICT] Couldn't load tokenizer model @\"%s\"\n", tokenizer_path.c_str());
-            exit(KOIFISH_LOAD_TOKENIZER);
-
-            //  max_token_length = max(len(t) for t in all_tokens)
-        } else {
-            scores = (float*)malloc(vocab_size * sizeof(float));
-            int len, nz = 0, max_token_length;
-            fread(&max_token_length, sizeof(int), 1, file);  //  512?
-            assert(max_token_length <= MAX_TOKEN_LENGTH);
-            fread(&S.bos, sizeof(int), 1, file);
-            fread(&S.eos, sizeof(int), 1, file);
-
-            for (int i = 0; i < vocab_size; i++) {
-                if (fread(scores + i, sizeof(float), 1, file) != 1) {
-                    // vocab[i] = (char *)malloc(1);
-                    // vocab[i][0] = 0;
-                    tmp_word[0] = '\0';
-                    nz++;
-                } else {
-                    fread(&len, sizeof(int), 1, file);
-                    assert(len <= max_token_length);
-                    fread(tmp_word, 1, len, file);
-                    tmp_word[len] = '\0';
-                }
-                std::string word = tmp_word;
-                vocab[word]      = i;
-                // vocab.push_back(word);
-            }
-            fclose(file);
-        }
-        // GTokenizer_Heap::Prepare(0x0);
-        return true;
-    } catch (...) {
-        return false;
-    }
-}*/
 
 int GTokenizer::Lookup(const std::string& word, int flag) {
     // for (int i = 0; i < vocab.size(); i++)
@@ -1196,3 +1132,444 @@ std::string GTokenizer_CHARset::T2STR(TOKEN_ID tok, int flag) const {
     string a = string(1, (char)tok);
     return a;
 };
+
+inline JSON _make_msg_(const std::string& role, const std::string& content) { return JSON::object{{"role", role}, {"content", content}}; }
+
+/* should replace with jinja.GetSysPrompt */
+std::string CHAT_SAMPLER::toChatML(const std::vector<ChatML_samp>& lines, int flag) {
+    std::string result;
+    for (const auto& line : lines) {
+        // jinja_.GetSysPrompt(const std::string &prompt_0);
+
+        result += "<|im_start|>" + line.role + "\n";
+        if (line.role == "assistant") {
+            if (enable_thinking) {
+                result += "\n\n";
+            } else {
+                result += "<think>\n\n</think>\n\n";
+            }
+        }
+        result += line.content + "<|im_end|>\n";
+    }
+    return result;
+}
+
+static string SYSTEM_GUIDE_bool =
+    ("You will be given a passage from Wikipedia and a yes/no question about it. "
+     "Decide whether the correct answer to the question is yes or no, based on the passage. "
+     "Reply 'true' if the answer is yes and 'false' if the answer is no. "
+     "Reply with that single word only.\n\n"
+     "Guidelines:\n"
+     "- Use the passage as the main evidence. Use general knowledge only to interpret it.\n"
+     "- If the passage describes the opposite of what the question asks, or says it is not the case, the answer is false.\n"
+     "- Pay attention to negations, exceptions, and qualifiers such as \"only\", \"never\", \"at least\".");
+
+/**
+The exact behavior can vary based on model version, configuration, and prompt design
+1. enable_thinking
+    If ask "<|im_start|>user\n%s<|im_end|>\n<|im_start|>assistant\n": The model generates a response starting with <think>(internal thinking) because that's how
+it was trained for reasoning tasks If ask "<|im_start|>user\n%s<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n": The model sees that the "thinking"
+part (<think>followed by \n\n</think>\n\n) is already provided​ in the prompt The model interprets this as: the assistant has already done its thinking, and
+now it's at the point of producing the final answer Since the thinking is complete (marked by </think>), the model just continues with the actual response.
+
+2. For raw prompt(like "hello") alone without <|im_start|> / <|im_end|> / `` template markers
+Qwen3’s tokenizer + generation pipeline doesn’t detect a valid chat turn boundary
+The model falls into:auto-completing random internal reasoning tokens spitting out garbled thought fragments, repeated words, nonsense rambling
+it’s trying to "continue raw text" instead of "respond to user chat"
+ */
+bool JINJA::InitPromptTemplate(bool enable_thinking, CLI_params* hConfig, int flag) {
+    string sTemplate;
+    hConfig->ARG<std::string>("chat_template", sTemplate);
+    if (!sTemplate.empty()) {
+        prompt_template_        = sTemplate;
+        system_prompt_template_ = sTemplate;
+        return true;
+    }
+    // enable_thinking = hConfig->model.enable_thinking;
+    system_prompt_template_ = "<|im_start|>system\n%s<|im_end|>\n";  // %s=>system guide
+    if (enable_thinking) {                                           // load the "thinking" versions of the templates
+        prompt_template_ = "<|im_start|>user\n%s<|im_end|>\n<|im_start|>assistant\n";
+        system_prompt_template_ += prompt_template_;
+        // system_prompt_template = "<|im_start|>system\n%s<|im_end|>\n<|im_start|>user\n%s<|im_end|>\n<|im_start|>assistant\n";
+    } else {  // load the standard versions of the templates
+        prompt_template_ = "<|im_start|>user\n%s<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n";
+        string sX =
+            "You are a strict yes/no classifier. Answer ONLY with the single word 'yes' or 'no'. Do not explain, do not add punctuation, do not add any other "
+            "text.";
+        system_prompt_template_ += prompt_template_;
+        // system_prompt_template = "<|im_start|>system\n%s<|im_end|>\n<|im_start|>user\n%s<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n";
+    }
+    string user_info;
+    auto jGen = hConfig->jConfig["generate"];
+    if (jGen.find("template") != jGen.end()) {
+        user_info               = jKV(jGen, {"template"}, user_info);
+        prompt_template_        = user_info;
+        system_prompt_template_ = user_info;
+    }
+
+    return true;
+}
+/**
+ * Context:
+Persian (Farsi) is one of the Western Iranian languages... [your passage here] ...
+
+Question: Do Iran and Afghanistan speak the same language?
+Answer strictly with 'yes' or 'no':<|im_end|>
+
+Yes, adding that "Context:" label and structuring the question will very likely improve accuracy—but the reason is not that Qwen3 has a special hard-coded
+preference for the literal word "Context." The benefit comes from clearer instruction following and reduced ambiguity, not from a magic keyword.
+ */
+
+bool CHAT_SAMPLER::Init(CLI_params* hConfig, const JSON& jConfig, int flag) {
+    if (jConfig.find("generate") == jConfig.end())
+        return false;
+
+    auto jGen = jConfig["generate"];
+    if (jGen.find("max_seq_len") != jGen.end())
+        nSeqLimit = jKV(jConfig, {"generate", "max_seq_len"}, nSeqLimit);  // "gpt", "max_seq_len"
+    else {
+        nSeqLimit = hConfig->n_ctx();
+    }
+    if (jGen.find("max_seq_len") != jGen.end())
+        nSeqRecommend = jKV(jConfig, {"generate", "seq_len"}, nSeqRecommend);
+    else {
+        nSeqRecommend = hConfig->n_ctx();
+    }
+    test_every = jKV(jConfig, {"generate", "eval-every"}, test_every);  //"train", "gpt-every"
+    int n      = -1;
+    hConfig->ARG("chat_topk", n);
+    if (n > 0) {
+        top_k = n;
+    } else
+        top_k = jKV(jConfig, {"generate", "top_k"}, top_k);
+    float a = -1.0;
+    hConfig->ARG("chat_temperature", a);
+    if (a > 0) {
+        temperature_ = a;
+    } else
+        temperature_ = jKV(jConfig, {"generate", "temperature"}, temperature_);
+    prompt               = jKV(jConfig, {"generate", "prompt"}, prompt);
+    most_hua             = jKV(jConfig, {"generate", "most-hua"}, most_hua);
+    jinja_.system_guide_ = jKV(jConfig, {"generate", "system_guide"}, jinja_.system_guide_);
+    isPrefixBlank        = jKV(jConfig, {"generate", "isPrefixBlank"}, isPrefixBlank);
+    string key           = "";
+    key                  = "MD_" + jKV(jConfig, {"generate", "method"}, key);
+    STR2ENUM(key, tpZhuomo);
+
+    if (nSeqLimit <= 0)
+        nSeqLimit = KOIFISH_LITE_CHAT_LIMIT;
+
+    return true;
+}
+
+bool CHAT_SAMPLER::OnArch(MODEL_ARCH arch, int flag) {
+    switch (arch) {
+        case MD_QWEN:
+        case MD_AR_QWEN:
+            mode = enable_thinking ? CHAT_MODE::CHATML_THINK : CHAT_MODE::CHATML_ASSIST;
+            //  Diffusion LMs do bidirectional iterative denoising, not left‑to‑right autoregressive decoding, do not require AR-style chat templates.
+            jinja_.prompt_template_        = "%s";
+            jinja_.system_prompt_template_ = "%s";
+
+            if (nSeqRecommend <= 0) {  // should be {"generate","seq_len"}
+                nSeqLimit     = 256;
+                nSeqRecommend = 256;
+            } else {
+                nSeqLimit = nSeqRecommend;
+            }
+            assert(nSeqRecommend > 0);
+            top_p = 1.0;
+            break;
+        case NTP_QWEN38_STRATA:
+            jinja_.onlyUser = false;
+            nSeqLimit       = 65536;
+            if (test_every > 0)
+                mode = enable_thinking ? CHAT_MODE::CHATML_THINK : CHAT_MODE::CHATML_ASSIST;
+            break;
+        default:
+            if (test_every > 0)
+                mode = enable_thinking ? CHAT_MODE::CHATML_THINK : CHAT_MODE::CHATML_ASSIST;
+            break;
+    }
+    return true;
+}
+
+void CHAT_SAMPLER::Dump(int typ, int flag) const { _INFO("[Chat] topK=%d topP=%g T=%g\n", top_k, top_p, temperature_); }
+
+GTokenizer_STRATA::GTokenizer_STRATA(Fish* dolphin, int flag) : HF_Tokenizer(dolphin, flag) {
+    name = "TOKENIZER_STRATA";
+    // config    = dolphin->config;
+    // isDialect = config.dict.tpDialect == DIALECT_TYPE::DIALECT_on;
+
+    // if (dolphin->config.model.isLoadCard()) {
+    //     bool bRet = this->InitFromFiles(dolphin, flag);
+    // }
+    int nCurrentVocab = this->nVocab();
+    if (nCurrentVocab != dolphin->config.model.pad_vocab_size) {
+        _WARN("GTokenizer nVocab mismatch! \"vocab_size\"(in config.json)=%d.", dolphin->config.model.pad_vocab_size);
+    }
+}
+
+TOKENS GTokenizer_STRATA::Encode(const std::string& sText, bool encode_bos, bool encode_eos) {
+    TOKENS tokens = HF_Tokenizer::Encode(sText, encode_bos, encode_eos);
+    return tokens;
+}
+
+int HF_Tokenizer::SomeTests(int type, int flag) {
+    string prompt = "<|im_end|>";  //"1+1=2?"
+    char buf[KOIFISH_CHAT_LIMIT64];
+    //  \n<|im_start|>assistant\n<think>\n\n</think>\n\n
+    sprintf(buf, "<|im_start|>user\n%s<|im_end|>",
+            "Persian (/ˈpɜːrʒən, -ʃən/), also known by its endonym Farsi (فارسی fārsi (fɒːɾˈsiː) ( listen)), is one of the Western Iranian languages within "
+            "the Indo-Iranian branch of the Indo-European language family. It is primarily spoken in Iran, Afghanistan (officially known as Dari since 1958), "
+            "and Tajikistan (officially known as Tajiki since the Soviet era), and some other regions which historically were Persianate societies and "
+            "considered part of Greater Iran. It is written in the Persian alphabet, a modified variant of the Arabic script, which itself evolved from the "
+            "Aramaic alphabet.do iran and afghanistan speak the same language?");
+    prompt                   = buf;
+    bool skip_special_tokens = true;
+    TOKENS cur               = Encode(prompt);
+    string sBack             = Decode(cur, skip_special_tokens);
+    if (prompt != sBack) {
+        _ERROR("[INPUT] failed to encode prompt=\n\"%s\" sBack=\n\"%s\"", prompt.c_str(), sBack.c_str());
+    }
+    _INFO("\n[PROMPT] %ld tokens \"%s\"", cur.size(), prompt.c_str());
+
+    return 0x0;
+}
+
+/**
+ * 1. "vocab" & "added_tokens"
+ *  vocab Produced by the tokenizer algorithm during pretraining (BPE, SentencePiece, WordPiece, etc.).
+ *  "added_tokens" is extra tokens for the training(for example: Chat tokens: <|im_start|>, <|im_end|>...),
+ *      "added_tokens" has richer info than vocab(simple map str to id)
+ * But in Rust/C++ tokenizer backend, Both sources are merged into a single trie or hashmap! Encoding and decoding don’t care where a token came from
+ * 2. In qwen2/3
+ *  The fist of "vocab" is "!", last="â½Ĺ": 151642
+ *  Pad the vocab size to 151,936! 151936=187×128, the rest of the vocab is just empty rows in the embedding matrix, not missing tokens.
+ * 3. "merges" is the “assembly instructions” for the BPE vocabulary.
+ */
+bool HF_Tokenizer::InitFromFiles(Fish* dolphin, int flag) {
+    assert(dolphin != nullptr);
+    fPath fRoot = dolphin->config.model.dirTokenizer, pathTokenJson = fRoot / "tokenizer.json";
+    // assert(filesystem::exists(fRoot));
+    assert(empty());
+    if (!fs::exists(pathTokenJson)) {
+        _WARN("[Token] InitFrom Invalid Files=\"%s\"!", pathTokenJson.c_str());
+        return false;
+    }
+    try {
+        JSON j = JSON::load(pathTokenJson);  //  /home/cys/rnd/lic/Models/Qwen3-0.6B/tokenizer.json
+        if (j.empty()) {
+            _WARN("[Tokenset] HF_Init - failed to open tokenizer.json@\"%s\"\n", pathTokenJson.c_str());
+            return false;
+        }
+
+        JSON jVocab, jAddedTokens;
+        int nV0 = 0;
+        if (j.contains("model") && j["model"].contains("vocab")) {
+            jVocab = j["model"]["vocab"];
+            nV0    = jVocab.size();
+        }
+
+        if (dolphin->isModel({MD_QWEN, MD_AR_QWEN})) {
+            JSON jNoise = JSON::parse(
+                R"({
+                "id": 151666,
+                "content": "<noise>",
+                "single_word": false,
+                "lstrip": false,
+                "rstrip": false,
+                "normalized": false,
+                "special": true
+                })");
+            bool isNeedNoise = true;
+            if (j.contains("added_tokens") && j["added_tokens"].is_array()) {
+                for (const auto& item : j["added_tokens"]) {
+                    std::string c    = item.value("content", "");
+                    int id           = item.value("id", -1);
+                    bool single_word = item.value(
+                        "single_word", false);  //  false​ — It does not require word boundaries. Would match even if it sits adjacent to other  characters
+                    bool special = item.value("special", false);  //  true​ — Treated as an indivisible control token:
+                    bool lstrip  = item.value("lstrip", false);
+                    bool rstrip  = item.value("rstrip", false);
+                    bool normalized =
+                        item.value("normalized", false);  // false​ — Match against the raw​ input, not the normalized version. So if the tokenizer has a
+                                                          // Normalizer (lowercasing, unicode NFC, etc.), that step is bypassed for this token.
+                    if (c.empty() || id == -1)
+                        continue;
+                    if (c == "<noise>") {
+                        isNeedNoise = false;
+                    }
+                }
+                if (isNeedNoise) {
+                    j["added_tokens"].push_back(jNoise);
+                }
+            }
+        }
+        if (j.contains("added_tokens") && j["added_tokens"].is_array()) {
+            jAddedTokens = j["added_tokens"];
+            nAddedToken  = jAddedTokens.size();
+            // assert(nAdded==28);
+        }
+        std::ifstream fc(fRoot / "tokenizer_config.json");  // dolphin->config.model.sTokenConfigPath
+        bool clean_up_spaces = false;
+        if (fc.is_open()) {
+            std::stringstream ss_jc;
+            ss_jc << fc.rdbuf();
+            JSON jc = JSON::parse(ss_jc.str());
+            if (jc.contains("chat_template")) {
+                dolphin->config.chat_sampler->jinja_.Init(dolphin, jc["chat_template"].get<std::string>());
+            } else {
+                dolphin->config.chat_sampler->jinja_.Init(dolphin, fRoot / "chat_template.jinja", true);
+            }
+
+            clean_up_spaces       = jc.value("clean_up_tokenization_spaces", false);
+            j["config_overrides"] = jc;
+        } else {
+            _WARN("[Tokenset] HF_Init - failed to open tokenizer_config.json@%s\n", fRoot.c_str());
+        }
+        if (!load_from_json_str(j.dump()))
+            return false;
+
+        set_clean_up_tokenization_spaces(clean_up_spaces);
+        InitVocab(pathTokenJson);
+#ifndef NDEBUG
+        // SomeTests(0x0);
+#endif
+        return true;
+    } /*catch (JSON::parse_error& ex) {
+        _INFO("[Tokenizer] Failed @%s! ERR=%s \n", pathTokenJson.c_str(), ex.what());
+        return false;
+        // std::cerr << "parse error at byte " << ex.byte << std::endl;
+    }*/
+    catch (...) {
+        _ERROR("[Tokenizer] Failed @%s!\n", pathTokenJson.c_str());
+        assert(0);
+        return false;
+    }
+};
+
+bool GTokenizer_STRATA::InitFromFiles(Fish* dolphin, int flag) {
+    NEED_SOME_REFACTOR;
+    // QWen38_strata* strata = dynamic_cast<QWen38_strata*>(dolphin);
+    // assert(strata != nullptr);
+    // std::filesystem::path dTokenFolder = strata->dPackFolder / "tokenizer";
+    std::filesystem::path dTokenFolder;
+    string sNull = "", info;
+
+    int nV0 = 0, nMerge0 = 0;
+    std::map<std::string, int> special_ids;
+    assert(empty());
+    try {
+        JSON jTmp = JSON::load(dTokenFolder / "tokenizer.json");
+        info      = jKV(jTmp, {"model"}, info);  //  a byte-level BPE in the GPT-2 style
+        assert(info == "gpt2" && jTmp["pre"] == "qwen35");
+        nV0     = jKV(jTmp, {"vocab_size"}, nV0);                             // 248320,
+        nMerge0 = jKV(jTmp, {"n_merges"}, nMerge0);                           // 247587,
+        for (const auto [txt, jItem] : jTmp["special_ids"].object_items()) {  //  "tokenizer.ggml.eos_token_id": 248046,
+            int id = jItem.get<int>();
+            assert(id > 0 && id < nV0);
+            S.mapS2T[txt] = (TOKEN_ID)id;
+        }
+        assert(!jTmp.contains("added_tokens"));
+
+        JSON jVocab = JSON::load(dTokenFolder / "vocab.json");  //  "!": 0, "\"": 1, "#": 2,
+        if (nV0 != jVocab.size()) {
+            _WARN("tokenizer.json says vocab_size=%d, but vocab.json has %ld", nV0, jVocab.size());
+        }
+        Json jHF = {
+            {{"version", "1.0"},
+             {"model",
+              {
+                  {"type", "BPE"},
+                  {"vocab", jVocab},
+              }}},
+        };
+        // jHF["added_tokens"] = jAddedTokens;
+        // jHF["config_overrides"] = jc;
+
+        /**
+         * "merges.txt" Only for BPE-based models, but it is increasingly being replaced by the tokenizer.json format! This is a more comprehensive, single-file
+         solution that bundles everything needed to run a tokenizer: the algorithm, the vocabulary, the merge rules, and the full pipeline configuration.
+         * std::vector<std::string> merges;
+         */
+
+        bool clean_up_spaces = false;
+        if (!load_from_json_str(jHF.dump()))
+            return false;
+
+        set_clean_up_tokenization_spaces(clean_up_spaces);
+        InitVocab(dTokenFolder);
+        if (!S.Init(dTokenFolder / "token_type.json", vocab))
+            return false;
+
+        dolphin->config.chat_sampler->jinja_.Init(dolphin, dTokenFolder / "chat_template.jinja", true);
+
+        return true;
+    } catch (...) {
+        _ERROR("[GTokenizer_STRATA] Failed @%s!\n", dTokenFolder.c_str());
+        assert(0);
+        return false;
+    }
+};
+
+//  SpecialTokens are metadata that defines the enc/dec rules
+bool TOKEN_Special::Init(CSTRING& jTypeFile, const MAP_VOCAB& vocab, int flag) {
+    /**
+         *  0: LLAMA_TOKEN_TYPE_UNDEFINED (Undefined)
+            1: LLAMA_TOKEN_TYPE_NORMAL (A regular subword token)
+            2: LLAMA_TOKEN_TYPE_UNKNOWN (The token used for unknown words)
+            3: LLAMA_TOKEN_TYPE_CONTROL (A special control token, like <|im_start|> or <|eot_id|>)
+            4: LLAMA_TOKEN_TYPE_USER_DEFINED (A token added by the user)
+            5: LLAMA_TOKEN_TYPE_UNUSED (An unused token slot)
+            6: LLAMA_TOKEN_TYPE_BYTE (A token representing a raw byte)*/
+    std::vector<int> types;
+    JSON jType = JSON::load(jTypeFile);
+    types      = J_getArray<int>(jType);
+
+    std::vector<std::pair<std::string, TOKEN_ID>> all_lits, always_lits;
+    if (!types.empty()) {
+        for (auto [txt, id] : vocab) {
+            int ty = types[id];
+            if (ty == 3 || ty == 4) {
+                mapS2T[txt] = id;
+                all_lits.push_back({txt, id});
+                if (ty == 4)  // LLAMA_TOKEN_TYPE_USER_DEFINED
+                    always_lits.push_back({txt, id});
+                else  //  LLAMA_TOKEN_TYPE_CONTROL
+                    control_tokens_.push_back(txt);
+                max_special_len_ = std::max(max_special_len_, txt.size());
+            }
+        }
+    }
+    always_.Build(std::move(always_lits));
+    special_.Build(std::move(all_lits));
+    return true;
+}
+
+void LiteralSet::Build(std::vector<std::pair<std::string, TOKEN_ID>> lits) {
+    // Longest literal first, or `<|im_end|>` could match a shorter prefix of itself.
+    std::stable_sort(lits.begin(), lits.end(), [](const auto& a, const auto& b) { return a.first.size() > b.first.size(); });
+    for (auto& v : by_first) v.clear();
+    empty = true;
+    for (auto& [s, id] : lits) {
+        if (s.empty())
+            continue;
+        by_first[(uint8_t)s[0]].push_back({s, id});
+        empty = false;
+    }
+}
+
+bool LiteralSet::Find(std::string_view text, size_t from, size_t& start, size_t& len, TOKEN_ID& id) const {
+    for (size_t p = from; p < text.size(); ++p) {
+        for (const Lit& l : by_first[(uint8_t)text[p]]) {
+            if (text.size() - p >= l.s.size() && std::memcmp(text.data() + p, l.s.data(), l.s.size()) == 0) {
+                start = p;
+                len   = l.s.size();
+                id    = l.id;
+                return true;
+            }
+        }
+    }
+    return false;
+}

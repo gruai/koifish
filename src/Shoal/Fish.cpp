@@ -6,8 +6,10 @@
  *  \author Yingshi Chen
  */
 #include "../Decision/Maisui.hpp"
-#include "../Utils/GST_Serialize.hpp"
+#include "../Infer/GoPT.hpp"
+#include "../Infer/GoPT_strata.hpp"
 #include "../Shoal/gLLM.hpp"
+#include "../Utils/GST_Serialize.hpp"
 #include "Optimizer.hpp"
 #include "gLLM.hpp"
 
@@ -16,16 +18,16 @@ hFISH Fish::MakeInstance(const std::string nam_, struct CLI_params& params, vect
     hFISH fish = nullptr;
     assert(params.isValid("", "MakeInstance"));
 
-    params.chat_sampler.OnArch(params.ModelArch());
+    params.chat_sampler->OnArch(params.ModelArch());
     MODEL_ARCH arch = params.ModelArch(role_);
 
     switch (arch) {
         case MODEL_ARCH::NLP_MAMBA:
             fish = std::make_shared<LLM_MAMBA>(nam_ + "_mamba", params, role_);
             break;
-        case MODEL_ARCH::NTP_DEEPSEEK:
-            fish = std::make_shared<DeepSeek>(nam_ + "_DS", params, role_);
-            break;
+        // case MODEL_ARCH::NTP_DEEPSEEK:
+        //     fish = std::make_shared<DeepSeek>(nam_ + "_DS", params, role_);
+        //     break;
         case MODEL_ARCH::NTP_QWEN2:
             fish = std::make_shared<QWen3>(nam_ + "_QW2", params, role_);
             break;
@@ -38,9 +40,9 @@ hFISH Fish::MakeInstance(const std::string nam_, struct CLI_params& params, vect
         case MODEL_ARCH::NLP_BITNET:
             fish = std::make_shared<Bitnet>(nam_ + "_bitnet", params, role_);
             break;
-        case MODEL_ARCH::NLP_MISTRAL:
-            fish = std::make_shared<Mistral>(nam_ + "_mistral", params, role_);
-            break;
+        // case MODEL_ARCH::NLP_MISTRAL:
+        //     fish = std::make_shared<Mistral>(nam_ + "_mistral", params, role_);
+        //     break;
         case MODEL_ARCH::NTP_GUPPY:
             fish = std::make_shared<Guppy>(nam_ + "_guppy", params, role_);
             break;
@@ -89,14 +91,13 @@ hFISH Fish::MakeInstance(const std::string nam_, struct CLI_params& params, vect
         return nullptr;
 
     // GOPT need refactor!
-
-    if (fish->config.ChatMode() != CHAT_MODE::YABA) {  //  only for chat
+    if (fish->config.chat_sampler->mode != CHAT_MODE::YABA) {  //  only for chat
         hDataToken coral = nullptr;
         if (fish->isAtPhase({P_EVAL_CHAT})) {
             assert(!fish->tsEval.empty());
             coral = fish->tsEval[0];
         }
-        fish->gopt = GeneratOnPrompt::MakeInstance(coral, wikis, fish.get(), flag);
+        fish->gopt_ = GeneratOnPrompt::MakeInstance(coral, wikis, fish.get(), flag);
     } else {
     }
     // fish->Dump(0x0);
@@ -105,7 +106,7 @@ hFISH Fish::MakeInstance(const std::string nam_, struct CLI_params& params, vect
     return fish;
 }
 
-Fish::Fish(const std::string& nam_, struct CLI_params params, MODEL_ROLE role_, int flag) : name(nam_), config(params), role(role_) {
+Fish::Fish(const std::string& nam_, struct CLI_params params, MODEL_ROLE role_, int flag) : name_(nam_), config(params), role(role_) {
     arch = params.ModelArch(role);
 
     string w    = config.KV({"model", "parameter", "debug_init_weight"});  // hack parameter only for debug
@@ -186,11 +187,11 @@ hFISH Fish::MakeInstance(const std::string nam_, struct CLI_params& params, cons
     fish->isLocalInfer = flag == 0x110;
     fish->graph_order  = hSrc_->graph_order;
     // wiki is so heavy(ugly) that only one instance from hSrc!
-    fish->Init(hSrc_->wikis);
+    fish->Init(hSrc_->wikis_);
     fish->Build();
 
     if (fish->isTrain()) {
-        fish->gopt = GeneratOnPrompt::MakeInstance(nullptr, fish->wikis, fish.get(), flag);
+        fish->gopt_ = GeneratOnPrompt::MakeInstance(nullptr, fish->wikis_, fish.get(), flag);
     } else {
     }
 
@@ -288,8 +289,8 @@ bool Fish::AfterBuild(bool isInitParam, int flag) {
             // if (G_Has_(t->name, config.datatypes.arrTile)) {  // {"ffn_down.weight", "ffn_up.weight"}
             //     t->SetTernary(typNUMBER::T_BINARY_TILE);
             // }
-            if (t->hQuant != nullptr && t->hQuant->params.type == AWQ) {
-                t->hQuant->AfterLowBit(t, nullptr);
+            if (t->hQuant_ != nullptr && t->hQuant_->params.type == AWQ) {
+                t->hQuant_->AfterLowBit(t, nullptr);
             }
         }
         if (BIT_TEST(t->flags, GTensor::F_INPUT)) {
@@ -328,7 +329,7 @@ bool Fish::AfterBuild(bool isInitParam, int flag) {
     }
     RLS_BP* hRLS = hEDS->GetScheduler<RLS_BP>();
     hRLS->Prepare(-1);  // Memory management; InitParams of current fuyou!
-    for (auto t : hOPT->opt_ps) {
+    for (auto t : hOPT->opt_ps_) {
         hRLS->GetTensorStatus(-1, t, 0x0);
     }
     if (!config.model.st_index_map.empty()) {  //  "model.safetensors.index.json"     "model.embed_tokens.weight"
@@ -385,7 +386,7 @@ void Fish::ClearGraph(int flag) {
     xGensors.clear();
 
     childs.clear();
-    tmpExLogis.clear();
+    tmpExLogis_.clear();
     // for (ggml_backend_buffer_t buf : bufs) {
     //     ggml_backend_buffer_free(buf);
     // }
@@ -395,9 +396,9 @@ bool Fish::UpdateNCTX(int _nctx, int flag) {
     int ctx0 = config.n_ctx();
     if (ctx0 == _nctx)
         return true;
-    name         = "4GPT_" + std::to_string(_nctx);
+    name_         = "4GPT_" + std::to_string(_nctx);
     graph_update = _nctx;
-    _INFO("\n\n[UpdateNCTX] %d=>%d @%s\n", ctx0, _nctx, name.c_str());
+    _INFO("\n\n[UpdateNCTX] %d=>%d @%s\n", ctx0, _nctx, name_.c_str());
     ClearGraph();
     config.SetNCTX(_nctx);
     if (!Build())
@@ -456,7 +457,7 @@ bool Fish::UpdateCheckPoint(CheckPoint_Params& ckp, bool isSave, int flag) {
         ckp.curFuyou = hRLS->curFuyouID;
         ckp.fuyou_filter_reload.clear();
         for (auto t : afu->ckpParams) {
-            ckp.seeds[t->name] = t->param_seed;
+            ckp.seeds[t->name] = t->param_seed_;
             ckp.fuyou_filter_reload.push_back(t->name);
         }
         ckp.SerialSnap(config.jConfig, isSave);
@@ -536,7 +537,7 @@ bool Fish::SaveCheckPoint(int flag) {
 }
 
 void Fish::Statistic_Quant(int typ, int flag) {
-    int nT = gensors.size(), nQuant = quants.size(), nF16 = 0, nBF16 = 0, nSinkNormal = 0, nQT = 0;
+    int nT = gensors.size(), nQuant = quants_.size(), nF16 = 0, nBF16 = 0, nSinkNormal = 0, nQT = 0;
     if (nQuant == 0)
         return;
 
@@ -548,8 +549,8 @@ void Fish::Statistic_Quant(int typ, int flag) {
     for (auto t : optParams) {
         nzP += t->size();
         nzBit += BitPE(t->type) * t->size();
-        auto hQuant     = t->hQuant;
-        GENSOR_INFO* gi = t->ginfo;
+        auto hQuant     = t->hQuant_;
+        GENSOR_INFO* gi = t->ginfo_;
         if (hQuant != nullptr) {
             auto qType = hQuant->params.type;
             if (hQuant->params.norm == NORMAL_MODE::SINKHORN) {
@@ -620,8 +621,6 @@ void Fish::Statistic(int typ, int flag) {
     if (config.is({"gpt", "c_graph"}, string("raw"))) {
         _INFO("raw graph\n");
     }
-    int vQKV = config.Get({"model_v0", "attention", "version"}, 0, false);
-    // _INFO("QKV version=%d\n",vQKV);
 
     // if(preLogits!=nullptr)
     // hForwTG->__repr__(suffix,prefix);   //preLogits = gf->nodes[gf->n_nodes - 2];
@@ -736,7 +735,7 @@ bool Fish::ComputePlan(int flag) {
 
 /**/
 bool Fish::CopyGensors(hWIKI wiki, int flag) {
-    _INFO("CopyGensors of %s ......hFish=%s", wiki->model_path.c_str(), name.c_str());
+    _INFO("CopyGensors of %s ......hFish=%s", wiki->model_path.c_str(), name_.c_str());
     int nT0 = wiki->tmaps.size(), nT1 = optParams.size(), nT2 = gensors.size(), x;
     size_t sz = 0;
 
@@ -767,7 +766,7 @@ bool Fish::CopyGensors(hWIKI wiki, int flag) {
             assert(0);
         }
     }
-    wiki_tutor = wiki.get();
+    wiki_tutor_ = wiki.get();
     _INFO("\rCopyGensors of \"%s\" succeed!    N=%d sz=%.7gM \n", wiki->model_path.c_str(), nT0, sz / 1.0e6);
     return true;
 }
@@ -887,16 +886,18 @@ int Fish::curChatLen(CHAT_LENGTH_TYPE type) const {
             len = 1;
             break;
         case LIMIT:
-            len = config.chat_sampler.nSeqLimit;
+            len = config.chat_sampler->nSeqLimit;
             break;
         case RECOMMEND:
-            len = config.chat_sampler.nSeqRecommend;
+            len = config.chat_sampler->nSeqRecommend;
             break;
     }
-    assert(len <= config.chat_sampler.nSeqLimit);
+    assert(len <= config.chat_sampler->nSeqLimit);
     assert(len > 0);
     return len;
 }
+
+MODEL_TASK Fish::curTask(int flag) const { return config.model.task; }
 
 int Fish::curContextLen(CHAT_LENGTH_TYPE type) const {
     int len = -1;
@@ -947,7 +948,10 @@ void Fish::GetNeuronBT(int& B, int& T, int flag) const {
             T = curChatLen();
             break;
         default:
-            T = config.n_ctx();
+            if (isModel({NTP_QWEN38_STRATA}))
+                T = config.n_ctx();
+            else
+                T = config.n_ctx();
             break;
     }
 
@@ -966,11 +970,11 @@ bool Fish::AfterNextStep(int iter, int flag) {
         SUM::tQKV_back += QKV->stat.tBack;
     }
 
-    int gpt_every = config.chat_sampler.test_every;  // common.gpt_every;
+    int gpt_every = config.chat_sampler->test_every;  // common.gpt_every;
     if (gpt_every > 0 && iter % gpt_every == 0) {
-        config.chat_sampler.nSeqRecommend = config.n_ctx();
+        config.chat_sampler->nSeqRecommend = config.n_ctx();
         SetPhase(isModel({MD_QWEN, MD_AR_QWEN}) ? LIFE_PHASE::P_CHAT_N : LIFE_PHASE::P_CHAT_1, P_TRAIN);
-        gopt->sResult = hOPT->GetSomeInfo("gopt_result_file");
+        gopt_->sResult = hOPT->GetSomeInfo("gopt_result_file");
         // for (int i = 0; i < 10; i++) { // only for debug
         //     DEBUG.watch_2 = i==1;
         // }

@@ -9,9 +9,9 @@
 #include <iostream>
 #include <string>
 
+#include "../Infer/GoPT.hpp"
 #include "../Shoal/gLLM.hpp"
 #include "../Utils/GST_Serialize.hpp"
-#include "GoPT.hpp"
 #include "Optimizer.hpp"
 #include "gLLM.hpp"
 int run_caml(const char* prompt, int flag);

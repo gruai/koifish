@@ -33,7 +33,7 @@ hQUANT GeQuant::MakeInstance(GeNeuron* hNeuron, const std::string& nam_, QUANT_C
     if (params.isPass(hNeuron->name))
         return hQuant;
 
-    QUANT_FACTORY& quants = hNeuron->GetFish()->quants;
+    QUANT_FACTORY& quants = hNeuron->GetFish()->quants_;
     auto key              = params.Hash(params, typeid(hNeuron), nam_);
     if (quants.find(key) != quants.end()) {
         hQuant = quants[key];
@@ -63,7 +63,7 @@ hQUANT GeQuant::MakeInstance(GeNeuron* hNeuron, const std::string& nam_, QUANT_C
             assert(n->isValid());
             std::vector<hGTensor> aux;
             hGTensor t = n->w;
-            assert(t->hQuant == nullptr);
+            assert(t->hQuant_ == nullptr);
             // if (!G_Has_(t->name, {"self_attn.o_proj", "self_attn.v_proj"})) {  // onlyr for debug
             //     continue;
             // }
@@ -163,7 +163,7 @@ int GeQuant::ExTensor(hGTensor hBase, std::vector<hGTensor>& aux, int flag) {
     if (!hBase->isWMAT())  //  norm.weight
         return 0x0;
 
-    hBase->hQuant = shared_from_this();
+    hBase->hQuant_ = shared_from_this();
     qTensors.push_back(hBase);
     if (!params.hasZS) {
         return 0x0;
@@ -185,14 +185,14 @@ int GeQuant::ExTensor(hGTensor hBase, std::vector<hGTensor>& aux, int flag) {
             std::swap(hBase->shape[0], hBase->shape[1]);  // qweight is transposition of original weight
             hBase->ne[0] = hBase->shape[0], hBase->ne[1] = hBase->shape[1];
             sp            = {hBase->shape[0] / group, hBase->shape[1]};     // 20x4096 = 32x2560
-            hBase->qScale = GT(hBase->hFish, params.tpScale, sp, 0x0, sS);  // hBase->Partial(sS, offset, sp, params.tpScale);
-            aux.push_back(hBase->qScale);
+            hBase->qScale_ = GT(hBase->hFish_, params.tpScale, sp, 0x0, sS);  // hBase->Partial(sS, offset, sp, params.tpScale);
+            aux.push_back(hBase->qScale_);
             // hBase->hFish->InitGensor(nullptr, sS.c_str(), hBase->qScale, false);
-            offset += hBase->qScale->nByte();
+            offset += hBase->qScale_->nByte();
             if (params.isZeroPoint) {
                 sp           = {hBase->shape[0] / group, hBase->shape[1]};    // 80x512 = 32x2560/2
-                hBase->qZero = GT(hBase->hFish, params.tpZero, sp, 0x0, sZ);  // hBase->Partial(sZ, offset, sp, params.tpZero);
-                aux.push_back(hBase->qZero);
+                hBase->qZero_ = GT(hBase->hFish_, params.tpZero, sp, 0x0, sZ);  // hBase->Partial(sZ, offset, sp, params.tpZero);
+                aux.push_back(hBase->qZero_);
                 // hBase->hFish->InitGensor(nullptr, sZ.c_str(), hBase->qZero, false);
             }
 
@@ -201,7 +201,7 @@ int GeQuant::ExTensor(hGTensor hBase, std::vector<hGTensor>& aux, int flag) {
             break;
     }
     for (auto t : aux) {
-        t->hQuant = shared_from_this();
+        t->hQuant_ = shared_from_this();
     }
 
     return 0x0;
@@ -354,11 +354,11 @@ float GeQuant::AfterLowBit(shared_ptr<GTensor> hTensor, const void* srcData, int
 
     hTensor->disq.err  = impurity;
     hTensor->disq.info = best_.ToString();
-    for (auto t : hTensor->refered) {
+    for (auto t : hTensor->refered_) {
         assert(t->type != hTensor->type);
         t->type = hTensor->type;
-        assert(t->hQuant == nullptr);
-        t->hQuant = hTensor->hQuant;
+        assert(t->hQuant_ == nullptr);
+        t->hQuant_ = hTensor->hQuant_;
     }
 
     e = hTensor->disq.nrm_1 / nRow / nCol;
@@ -368,7 +368,7 @@ float GeQuant::AfterLowBit(shared_ptr<GTensor> hTensor, const void* srcData, int
     hTensor->Print(hTensor->name, 0, 0);
 
     if (hTensor->isBackGama) {
-        assert(hTensor->hQuant.get() == this);
+        assert(hTensor->hQuant_.get() == this);
         hTensor->InitGamaParam();
     } else {
         hTensor->gama_param = nullptr;
@@ -412,10 +412,10 @@ void GeQuant::PrintGama(const GTensor* hTensor, int flag) const {
     SHAPE spGroup = GroupShapeOfT(hTensor);
     int nRow = spGroup[0], nCol = spGroup[1];
     floatGama *gamaZero = hTensor->gama_T(GTensor::ZERO), *gamaStep = hTensor->gama_T(GTensor::STEP);
-    if (hTensor->qZero != nullptr) {  // to support "qzeros" & "scales" in AWQ
+    if (hTensor->qZero_ != nullptr) {  // to support "qzeros" & "scales" in AWQ
         // hTensor->qZero->Print("\t_gamaZero", 0, -1);
-        assert(hTensor->qScale != nullptr);
-        hTensor->qScale->Print("\t_gamaStep", 0, -1);
+        assert(hTensor->qScale_ != nullptr);
+        hTensor->qScale_->Print("\t_gamaStep", 0, -1);
         return;
     }
 
@@ -520,9 +520,9 @@ float GeQuant::RTN_x(shared_ptr<GTensor> hTensor, const void* srcData, int flag)
             delete[] tmpRow;
         }
     }
-    hTensor->szGama = sizeof(floatGama) * (hTensor->ne[0] + hTensor->ne[1] + 2 * nRow);
+    hTensor->szGama_ = sizeof(floatGama) * (hTensor->ne[0] + hTensor->ne[1] + 2 * nRow);
     if (hTensor->isBackGama) {
-        hTensor->szM = hTensor->szV = hTensor->szGrad = sizeof(floatGama) * 2 * nRow;
+        hTensor->szM_ = hTensor->szV_ = hTensor->szGrad_ = sizeof(floatGama) * 2 * nRow;
     }
     hTensor->disq.zero_2 = sqrt(zero_2 / nRow);  // 0.07
     hTensor->disq.gama_2 = sqrt(gama_2 / nRow);
@@ -615,9 +615,9 @@ float GeQuant::YinYang(shared_ptr<GTensor> hTensor, const void* srcData, int fla
             delete[] tmpRow;
         }
     }
-    hTensor->szGama = sizeof(floatGama) * (hTensor->ne[0] + hTensor->ne[1] + 2 * nRow);
+    hTensor->szGama_ = sizeof(floatGama) * (hTensor->ne[0] + hTensor->ne[1] + 2 * nRow);
     if (hTensor->isBackGama) {
-        hTensor->szM = hTensor->szV = hTensor->szGrad = sizeof(floatGama) * 2 * nRow;
+        hTensor->szM_ = hTensor->szV_ = hTensor->szGrad_ = sizeof(floatGama) * 2 * nRow;
     }
     hTensor->disq.zero_2 = sqrt(zero_2 / nRow);  // 0.07
     hTensor->disq.gama_2 = sqrt(gama_2 / nRow);
@@ -748,7 +748,7 @@ float GeQuant::RT_NormalF(shared_ptr<GTensor> hTensor, const void* srcData, int 
         int thread_id = omp_get_thread_num();
         err_rows[row] = _row_lut(row, hTensor, mat0 + row * nCol, tmpRows + nCol * thread_id, flag);
     }
-    hTensor->szGama = sizeof(floatGama) * (nRow + nCol + nQuant * nRow);
+    hTensor->szGama_ = sizeof(floatGama) * (nRow + nCol + nQuant * nRow);
     delete[] tmpRows;
     for (int row = 0; row < nRow; row++) err += err_rows[row];
     err     = sqrt(err / nRow / nCol);  // 0.00282
@@ -840,7 +840,7 @@ float GeQuant::LowBit_worker(shared_ptr<GTensor> hTensor, const void* srcData, i
     }
     hTensor->InitShadoW(srcData, isGPU, params.distill);
     assert(hTensor->tpShadow == GTensor::S_BASE_WEIGHT || DEBUG.verFakeQuant < 0);  // don't support S_TMP_TERNARY after 2026/06
-    hTensor->isBackGama = hTensor->hFish->isTrain() && params.xTarget == QUANT_CARD::X_GAMA;
+    hTensor->isBackGama = hTensor->hFish_->isTrain() && params.xTarget == QUANT_CARD::X_GAMA;
     // PrintTensor<floatX>("srcData", (floatX*)srcData, false, hTensor->size(), 1, 1, 1, -1);
     int nRow = hTensor->shape[0], nCol = hTensor->shape[1], nTry = 0;  // 4-bit is enough
     int nBit0 = params.default_bits;
@@ -867,7 +867,7 @@ float GeQuant::LowBit_worker(shared_ptr<GTensor> hTensor, const void* srcData, i
         if (err < errQ) {
             errQ  = err;
             best_ = method;
-            memcpy(best_gama, gama, hTensor->szGama);
+            memcpy(best_gama, gama, hTensor->szGama_);
             memcpy(best_quant, quant_data, method.szQuant);
             if (errQ < params.T_errQ)
                 break;
@@ -875,11 +875,11 @@ float GeQuant::LowBit_worker(shared_ptr<GTensor> hTensor, const void* srcData, i
         nTry++;
     }
 
-    assert(hTensor->szGama <= nMostGama * sizeof(floatGama) && hTensor->szGama > 0);
+    assert(hTensor->szGama_ <= nMostGama * sizeof(floatGama) && hTensor->szGama_ > 0);
     bits = best_.bits;
     hTensor->BeforeQuant(this);
     assert(hTensor->size() <= nzMost);                   // K.w->size()<Q.w->size()
-    H2D(hTensor->gama_T(), best_gama, hTensor->szGama);  //
+    H2D(hTensor->gama_T(), best_gama, hTensor->szGama_);  //
 
     if (1) {
         H2D(hTensor->data, best_quant, best_.szQuant);

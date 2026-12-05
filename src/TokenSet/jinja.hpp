@@ -15,6 +15,8 @@
  limitations under the License.
  */
 
+#pragma once
+
 #ifdef _MSC_VER
 #ifndef _CRT_SECURE_NO_WARNINGS
 #define _CRT_SECURE_NO_WARNINGS
@@ -36,7 +38,7 @@
 #include <iomanip>
 #include <chrono>
 
-#ifndef _n_json_
+#ifndef _nlohmann_json_
     #include "../Utils/json/json12.hpp"
     using json = json11::Json;
 #else    
@@ -1201,11 +1203,8 @@ struct Macro {
     std::string name;
     std::vector<std::string> args;
     std::vector<std::unique_ptr<Node>> body;
-    ~Macro(); // Defined just below
+    ~Macro(){;} 
 };
-
-// Macro implementation
-Macro::~Macro() = default;
 
 struct MacroNode : Node {
     Macro macro;

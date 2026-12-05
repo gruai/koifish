@@ -31,7 +31,7 @@ namespace fs = std::filesystem;
 GTensor::GTensor(Fish* _hFish, const string& _name, const JSON& jEntry, int flag) {
     // assert(_hFish != nullptr);       //  when SAFETENSOR_Load_jconfig, _hFish is still nullptr
     strcpy(name, _name.c_str());
-    hFish        = _hFish;
+    hFish_        = _hFish;
     string jtext = jEntry.dump();
     try {
         string info = J_get<string>(jEntry["dtype"]);  // jEntry["dtype"];
@@ -42,10 +42,10 @@ GTensor::GTensor(Fish* _hFish, const string& _name, const JSON& jEntry, int flag
         std::vector<size_t> offsets;
         offsets = jKV_arr(jEntry, {"data_offsets"}, offsets);
         assert(offsets.size() == 2);
-        data_offsets = {offsets[0], offsets[1]};
-        szData       = jKV(jEntry, {"szData"}, szData, false);
-        szGama       = jKV(jEntry, {"szGama"}, szGama, false);
-        if (szData + szGama > 0) {
+        data_offsets_ = {offsets[0], offsets[1]};
+        szData_       = jKV(jEntry, {"szData"}, szData_, false);
+        szGama_       = jKV(jEntry, {"szGama"}, szGama_, false);
+        if (szData_ + szGama_ > 0) {
             // assert(szData + szGama == offsets[1] - offsets[0]);
         }
     } /*catch (JSON::parse_error& e) {
@@ -85,14 +85,14 @@ JSON GTensor::jDesc(K_SafeTensors* st, int flag) {
     assert(!info.empty());
     js["dtype"]        = info;
     js["shape"]        = jsShape;
-    js["data_offsets"] = {data_offsets[0], data_offsets[1]};
+    js["data_offsets"] = {data_offsets_[0], data_offsets_[1]};
     js["loAB"]         = 0;
     if (st->ckp.format == CKP_HF) {
     } else {  // only kifish support more items!
-        js["szGama"] = szGama;
-        js["szData"] = szData;
-        if (st->ckp.state_type != CheckPoint_Params::STATE && (szData + szGama) > 0) {  // name!=K_SafeTensors::config_key_
-            assert(szData + szGama == data_offsets[1] - data_offsets[0]);
+        js["szGama"] = szGama_;
+        js["szData"] = szData_;
+        if (st->ckp.state_type != CheckPoint_Params::STATE && (szData_ + szGama_) > 0) {  // name!=K_SafeTensors::config_key_
+            assert(szData_ + szGama_ == data_offsets_[1] - data_offsets_[0]);
         }
     }
 
@@ -168,8 +168,8 @@ int GTensor::LoadParam(K_SafeTensors* hKST, const std::string& name_, hGTensor k
     SHAPE spJ = kunsor->shape;  // JSON2SHAPE(jval);
     // std::string dtype_str = jval.value("dtype", "");
     typNUMBER tpMMP = kunsor->type;
-    if (tpMMP == typNUMBER::I32 && hQuant != nullptr) {
-        tpMMP = hQuant->bit2typ();
+    if (tpMMP == typNUMBER::I32 && hQuant_ != nullptr) {
+        tpMMP = hQuant_->bit2typ();
         if (hKST->ckp.format == FILE_FORMAT_TYPE::CKP_KOIFISH && tpMMP == typNUMBER::Q2) {
             assert(0);
             tpMMP = typNUMBER::T_SIGN;
@@ -177,7 +177,7 @@ int GTensor::LoadParam(K_SafeTensors* hKST, const std::string& name_, hGTensor k
         size_t nByte = K_FLOATS[tpMMP].nByte(SHAPE2NZ(shape));
         assert(nByte == SHAPE2NZ(spJ) * 4 && name);
     } else {
-        if (hQuant != nullptr) {  // *.scales F16
+        if (hQuant_ != nullptr) {  // *.scales F16
             DEBUG_HERE;
         } else
             assert(shape == spJ && name);
@@ -185,11 +185,11 @@ int GTensor::LoadParam(K_SafeTensors* hKST, const std::string& name_, hGTensor k
 
     ReShape(shape, tpMMP);
     if (hKST->ckp.format == FILE_FORMAT_TYPE::CKP_KOIFISH) {
-        assert(szData == kunsor->szData);
-        szGama = kunsor->szGama;
+        assert(szData_ == kunsor->szData_);
+        szGama_ = kunsor->szGama_;
     }
-    size_t szSrc = kunsor->data_offsets[1] - kunsor->data_offsets[0];
-    void* src    = (hBITARR)bytes_ptr + kunsor->data_offsets[0];
+    size_t szSrc = kunsor->data_offsets_[1] - kunsor->data_offsets_[0];
+    void* src    = (hBITARR)bytes_ptr + kunsor->data_offsets_[0];
     /*void* src_1  = JSON2SRC(hKST, kunsor->jDesc(hKST), bytes_ptr, bytes_size, szSrc, this);
     if (src != src_1) {
         DEBUG_HERE;
@@ -204,13 +204,13 @@ int GTensor::LoadParam(K_SafeTensors* hKST, const std::string& name_, hGTensor k
     } else {
         assert(data == nullptr);
         host_data = src;
-        if (!hFish->isTrain()) {  // otherwize, mmap file is free & host_data is invalid
+        if (!hFish_->isTrain()) {  // otherwize, mmap file is free & host_data is invalid
             tpInit = W_SKIP;
             Alloc(-1, SRC_LOC, flag);
             Serial_Quant_MMAP(false, false);
             host_data = nullptr;  // mmap file would release
         } else {
-            if (hFish->config.save_GlobalSate <= 0) {
+            if (hFish_->config.save_GlobalSate <= 0) {
                 tpInit = W_SKIP;
                 Alloc(-1, SRC_LOC, flag);
                 Serial_Quant_MMAP(false, false, LOAD_ONLY_W);
@@ -236,11 +236,11 @@ size_t GTensor::nByte_CKP(const CheckPoint_Params& ckp, int flag) const {
     if (sz == 0) {
         // assert(K_SafeTensors::config_key_==(string)(name));
     }
-    if (hFish != nullptr && flag >= 0) {
-        string opt = hFish->config.common.method;
-        if (hFish->isTrain() && ckp.state_type == CheckPoint_Params::STATE) {
+    if (hFish_ != nullptr && flag >= 0) {
+        string opt = hFish_->config.common.method;
+        if (hFish_->isTrain() && ckp.state_type == CheckPoint_Params::STATE) {
             if (opt == "muon") {
-                if (hFish->config.common.muon.isAdamW((void*)this))
+                if (hFish_->config.common.muon.isAdamW((void*)this))
                     sz *= 3;
                 else
                     sz *= 2;  // only gm
@@ -250,8 +250,8 @@ size_t GTensor::nByte_CKP(const CheckPoint_Params& ckp, int flag) const {
     } else {  //  @SAFETENSOR_Load_jconfig
     }
 
-    if (szGama > 0) {
-        sz += szGama;
+    if (szGama_ > 0) {
+        sz += szGama_;
     }
 
     return sz;
@@ -672,10 +672,10 @@ bool K_SafeTensors::_to_ofs(size_t& szAll, std::string* warn, std::string* err, 
                 int nExp        = 0;
                 std::string key = tensors.keys()[i];
                 hGTensor t      = tensors.at(i);
-                assert(dst_offset == t->data_offsets[0]);
+                assert(dst_offset == t->data_offsets_[0]);
                 if (key != K_SafeTensors::config_key_) {
                     // GTensor* t = (GTensor*)(tensor.hUserData);
-                    szTmp = t->data_offsets[1] - dst_offset;  // t->nByte() * 3;
+                    szTmp = t->data_offsets_[1] - dst_offset;  // t->nByte() * 3;
                     if (szTmp != t->nByte_CKP(ckp)) {
                         size_t sz1 = t->nByte_CKP(ckp);
                         if (ckp.format == FILE_FORMAT_TYPE::CKP_HF && K_FLOATS[t->type].bis <= 4) {
@@ -729,8 +729,8 @@ bool K_SafeTensors::_to_ofs(size_t& szAll, std::string* warn, std::string* err, 
                     // }
                     delete[] tmp;
                 } else {
-                    szTmp           = t->msgpack.size();
-                    const char* tmp = (const char*)(t->msgpack.data());
+                    szTmp           = t->msgpack_.size();
+                    const char* tmp = (const char*)(t->msgpack_.data());
                     write(posix_fd, tmp, szTmp);
                 }
                 dst_offset += szTmp;
@@ -803,6 +803,8 @@ void CLI_params::InitAllStates(int flag) {
     state.hAllST   = &all_states;
 }
 
+// CHAT_MODE CLI_params::ChatMode() { return chat_sampler->mode; }
+
 void CheckPoint_Params::Init(int flag) {
     // switch (type) {
     //     case STATE:
@@ -829,7 +831,7 @@ void HST2JSON(const std::string& path, K_SafeTensors* hKST, int flag = 0x0) {
     JSON jX;
     jX["ckp"]  = hKST->ckp.sModelPath;
     jX["path"] = hKST->sFolderPath;
-    jX["APP"]  = g_sAppPath;
+    jX["APP"]  = GST_Application::GetInstance()->getMetaInfo(0x0);    //g_sAppPath;
 
     jX["Time"] = GST_timeStr();
     jSafeTensors.push_back(jX);
@@ -922,7 +924,7 @@ void K_SafeTensors::UpdateMetaData(int flag) {
 
 size_t K_SafeTensors::Register(hGTensor t, size_t offset, FILE_FORMAT_TYPE format, int flag) {
     size_t sz = t->nByte_CKP(ckp);  // may expand
-    assert(t->hFish != nullptr);
+    assert(t->hFish_ != nullptr);
     assert(strlen(t->name) > 0);
     if (G_Has_(t->name, {"model.layers.1.self_attn.q_proj"})) {
         DEBUG_HERE;
@@ -937,8 +939,8 @@ size_t K_SafeTensors::Register(hGTensor t, size_t offset, FILE_FORMAT_TYPE forma
             sz *= 8;
         }
     }
-    t->data_offsets[0] = offset;
-    t->data_offsets[1] = offset + sz;
+    t->data_offsets_[0] = offset;
+    t->data_offsets_[1] = offset + sz;
     tensors.insert(t->name, t);
     // _INFO("\tRegister %ld@%s\n", sz, t->name);
     return offset + sz;
@@ -1165,7 +1167,7 @@ bool Fish::LoadFolderOfST(int stType, int flag) {
         _WARN("\r[LoadFolderOfST] failed!  please check {\"safetensors\", \"kun\"}  files @\"%s\"!\n", sFolder.c_str());
         return false;
     } else {
-        name = ModelInFolder(sFolder);
+        name_ = ModelInFolder(sFolder);
     }
 
     // if (ckp != nullptr)

@@ -8,10 +8,11 @@
 
 #include "Maisui.hpp"
 
+#include "../Infer/GoPT.hpp"
 #include "../Manifold/HotPicker.hpp"
 #include "../Manifold/Optimizer.hpp"
-#include "../Shoal/gLLM.hpp"
 #include "../TokenSet/Batch.hpp"
+#include "../TokenSet/Dictionary.hpp"
 
 Maisui::Maisui(const std::string& nam_, CLI_params params, int flag) : Fish(nam_, params) {
     //  @Fish::MakeSwarm
@@ -24,7 +25,7 @@ Maisui::Maisui(const std::string& nam_, CLI_params params, int flag) : Fish(nam_
         paramSwarm.common.SetOnlyInfer();
         paramSwarm.phase          = LIFE_PHASE::P_EVAL_;
         paramSwarm.model.sPadMask = "last";  // paramSwarm.common.isPadMask = true;
-        hFISH fish                = Fish::MakeInstance(title, paramSwarm, wikis, role, 0x0);
+        hFISH fish                = Fish::MakeInstance(title, paramSwarm, wikis_, role, 0x0);
 
         // fish->isLocalInfer = true;
         Fish::swarm.push_back(fish);
@@ -146,8 +147,8 @@ void Maisui::Train(int flag) {
     arrPicker[0]->Train();
 }
 
-bool Fish::Init(const vector<hWIKI>& wikis_, int flag) {
-    wikis = wikis_;
+bool Fish::Init(const vector<hWIKI>& _wikis, int flag) {
+    wikis_ = _wikis;
     hEDS  = EDGE_DEVICES::GetInstance(config);
     if (hDict == nullptr) {
         if (!InitTokenCoral())  //
@@ -156,10 +157,10 @@ bool Fish::Init(const vector<hWIKI>& wikis_, int flag) {
     if (config.common.method == "gbdt") {
     }
 
-    if (wikis.size() == 0) {
+    if (wikis_.size() == 0) {
         _INFO("[WIKI] OFF\n");  // return false;
     } else {
-        teach = wikis[0]->teach;
+        teach_ = wikis_[0]->teach;
     }
 
     hDistler = nullptr;  // config.sigma=="" ? nullptr : std::make_shared<Distillation>(this,config,0x0);     //ADD SIGMA
@@ -191,11 +192,11 @@ bool Maisui::AllocBuffer(int flag) { return true; };
 bool Maisui::Build(int flag) { return true; }
 
 int Maisui::ChatOnSamps(int iter, int flag) {
-    assert(gopt == nullptr && backbone->gopt == nullptr);
-    backbone->config.chat_sampler.mode = CHATML_ASSIST;
-    hDataToken coral                   = backbone->tsTrain;
-    hChater gopt                       = GeneratOnPrompt::MakeInstance(coral, wikis, backbone.get(), flag);
-    backbone->gopt                     = gopt;
+    assert(gopt_ == nullptr && backbone->gopt_ == nullptr);
+    backbone->config.chat_sampler->mode = CHATML_ASSIST;
+    hDataToken coral                    = backbone->tsTrain;
+    hChater gopt                        = GeneratOnPrompt::MakeInstance(coral, wikis_, backbone.get(), flag);
+    backbone->gopt_                      = gopt;
     SetPhase(P_EVAL_);
     assert(gopt->hBatch == nullptr);
     gopt->hBatch = coral->GetNanny()->GetCurBatch();
@@ -253,9 +254,9 @@ int Maisui::ChatOnSamps(int iter, int flag) {
 
         static int in_thinking_section = 0;
         static int in_bold_section     = 0;
-        if (hBatch->tok_pos == num_prompt_tokens) {                     // first token of the response
-            in_thinking_section = config.chat_sampler.enable_thinking;  // reset thinking state
-            in_bold_section     = 0;                                    // reset bold state
+        if (hBatch->tok_pos == num_prompt_tokens) {                      // first token of the response
+            in_thinking_section = config.chat_sampler->enable_thinking;  // reset thinking state
+            in_bold_section     = 0;                                     // reset bold state
             if (in_thinking_section) {
                 _INFO(COLOR_YELLOW);
             }
@@ -312,9 +313,9 @@ int Fish::ChatOnCoral(hDataToken coral, int flag) {
     hTokenizer tokenizer = GetTokenizer();
     assert(isAtPhase({P_EVAL_CHAT}));
     hBATCH hBatch = hNany->GetCurBatch();
-    gopt->hBatch  = hBatch;
+    gopt_->hBatch  = hBatch;
 
-    bool isOnly1Token = DEBUG.cmd_p1;  // true of false
+    bool isOnly1Token = true;   //DEBUG.cmd_p1;  // true of false
     bool isDump       = false;         // iBatch % DEBUG.dump_Eval_each == 0;
     // hBatch->onlyLogits = true;
     // header->dump_flag  = -1;  // only for debug
@@ -331,12 +332,12 @@ int Fish::ChatOnCoral(hDataToken coral, int flag) {
         hBatch->tok_pos = 0;
         if (hNany->CollateBatch(min(iBatch * step, hNany->num_batches), this) == 0)
             continue;
-        gopt->curSamps = hBatch->curSamps;
-        hSAMP hSamp    = gopt->curSamps[0];
+        gopt_->curSamps = hBatch->curSamps;
+        hSAMP hSamp    = gopt_->curSamps[0];
         // Chat(0x0, 0x0);
         double start_time = GST_ms(), eval = 0;
-        gopt->cur_answer = "";  //"\n[" + std::to_string(iBatch) + "] ";
-        gopt->OnPrompt(iBatch, nullptr);
+        gopt_->cur_answer = "";  //"\n[" + std::to_string(iBatch) + "] ";
+        gopt_->OnPrompt(iBatch, nullptr);
         if (isOnly1Token) {
             SetPhase(P_EVAL_, P_X, 0x100);
             hBatch->onlyLogits = true;
@@ -351,18 +352,18 @@ int Fish::ChatOnCoral(hDataToken coral, int flag) {
                 hBatch->tok_pos++;
             }
         }
-        gopt->tPrefill = (double)(GST_ms() - start_time) / 1000.0;
+        gopt_->tPrefill_ = (double)(GST_ms() - start_time) / 1000.0;
         start_time     = GST_ms();
-        gopt->BeforeGenerate();
+        gopt_->BeforeGenerate();
         while (true) {
             // eval = hNany->Evaluate(DL_BATCH_UPATE::BATCHofEMBED, 0x0);
             if (!isOnly1Token)
                 ForwardOnRLS(iBatch, 0x0);
-            gopt->OnLogits(hSamp, arrPicker.empty() ? nullptr : arrPicker[0]);
+            gopt_->OnLogits(hSamp, arrPicker.empty() ? nullptr : arrPicker[0]);
             hBatch->tok_pos++;
             assert(hBatch->tok_pos <= seq_len);
-            token = gopt->Sample(hBatch);  // 1866=true
-            gopt->generated_tokens++;
+            token = gopt_->Sample(hBatch);  // 1866=true  9454=yes 2753=No
+            gopt_->generated_tokens++;
             if (token == tokenizer->S.eos || hBatch->tok_pos >= seq_len) {  //  stop generation if get EOS token
                 if (hBatch->tok_pos >= seq_len) {
                     if (outer_phase == P_TRAIN)
@@ -373,14 +374,14 @@ int Fish::ChatOnCoral(hDataToken coral, int flag) {
             }
             hBatch->SetToken(hBatch->tok_pos, 0, 0, 0, token);
             if (token != tokenizer->S.eos)
-                gopt->cur_answer += tokenizer->T2STR(token);
+                gopt_->cur_answer += tokenizer->T2STR(token);
             if (isOnly1Token)
                 break;
         }
 
-        gopt->tSample = (double)(GST_ms() - start_time) / 1000.0;
-        gopt->DisplayAnswer(gopt->cur_answer, 0x0);
-        gopt->AfterSample(iBatch + 1, 0.0, iBatch + 1 == nMost);
+        gopt_->tSample_ = (double)(GST_ms() - start_time) / 1000.0;
+        gopt_->DisplayAnswer(gopt_->cur_answer, 0x0);
+        gopt_->AfterSample(iBatch + 1, 0.0, iBatch + 1 == nMost);
         SetPhase(P_EVAL_CHAT);
 
         nEvalTokens += hBatch->nFillTokens(), nB++;

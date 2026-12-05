@@ -11,24 +11,15 @@
 #include <inttypes.h>
 #include <stdio.h>
 
-#include <atomic>
 #include <cassert>
-#include <complex>
-#include <limits>
-#include <map>
 #include <memory>
-#include <regex>
-#include <stack>
-#include <thread>
-#include <typeinfo>
 #include <vector>
 using namespace std;
 #include "../Dynamics/Langevin.hpp"
-#include "../Manifold/Scheduler.hpp"
-#include "../Manifold/WIKI.hpp"
+#include "../Fuzi/WIKI.hpp"
+#include "../Shoal/Prober.hpp"
 #include "../TokenSet/DataLoader.hpp"
 #include "../g_float.hpp"
-#include "Prober.hpp"
 
 class Fish;
 class FeatPicker;
@@ -36,7 +27,7 @@ class FeatPicker;
 class LogitsInfo : PROBER {
    public:
     bool isHeaviside = false;
-    int ver          = 0;
+    int ver_         = 0;
     int posInBatch = 0, posOfTarget = 0;
     bool isCPU = true;
     float repetition_penalty;      // Need fewer loops
@@ -46,7 +37,7 @@ class LogitsInfo : PROBER {
     float* logits                  = nullptr;
     floatX* src                    = nullptr;  //      cls->preLogits->host_data
     shared_ptr<GTensor> hClsLogits = nullptr;
-    float T_coin                   = 0.0f;
+    // float T_coin                   = 0.0f;
 
     QU qu;
 
@@ -72,11 +63,11 @@ class LogitsInfo : PROBER {
 
     virtual void TopK(int k, int flag = 0x0);
     virtual float TopP(float top_p, int k, int flag = 0x0);
-    virtual int Qu_FlipCoin(hTokenizer tokenizer, int flag = 0x0);
+    virtual int Qu_FlipCoin(hTokenizer tokenizer, GRander& rander, int flag = 0x0);
 
     void Dump(int type, int flag = 0x0) const override;
 
-    virtual void SortPair(int nPick, int flag = 0x0) { assert(0); }
+    // virtual void SortPair(int nPick, int flag = 0x0) { assert(0); }
     virtual ~LogitsInfo() { FREE_a(logits); }
 };
 typedef std::shared_ptr<LogitsInfo> hLogitsInfo;
@@ -90,41 +81,10 @@ class LogitsInfo_GPU : public LogitsInfo {
     virtual bool Init(int n_vocab, hGTensor hClsLogits_, int flag = 0x0) {
         this->isCPU = false;
         assert(0);
-        /*dim        = n_vocab;
-        hClsLogits = hClsLogits_;
-        // assert(cls->preLogits->host_data == nullptr);
-        index = new int[n_vocab];
-        for (int i = 0; i < n_vocab; i++) {
-            index[i] = i;
-        }
-
-        logits          = TO<Typ>(hClsLogits);
-        int* host_index = index;
-        cudaCheck(cudaMalloc(&index, n_vocab * sizeof(int)));
-        H2D(index, host_index, n_vocab * sizeof(int));
-        delete[] host_index;
-
-        cudaCheck(cudaMalloc(&index_sorted, n_vocab * sizeof(int)));
-        cudaCheck(cudaMalloc(&logits_sorted, n_vocab * sizeof(Typ)));*/
-
         return false;
     }
 
-    void SortPair(int nPick, int flag = 0x0) override {
-        assert(0);
-        /*if (d_temp == nullptr) {
-            cub::DeviceRadixSort::SortPairs(d_temp, szTemp, logits, logits_sorted, index, index_sorted, nPick);
-            cudaCheck(cudaMalloc(&d_temp, szTemp));  //
-        }
-        CU_init_i<<<CEIL_DIV(nPick, CU_T4B_SMALL), CU_T4B_SMALL>>>(index, nPick);
-        // cub::DeviceRadixSort::SortKeys(d_temp, szTemp, logits, logits, nPick);
-        //  In-place operations are not supported. There must be no overlap between any of the provided ranges!!!
-        // cudaMemcpy(index_out, index, sizeof(int) * nPick, cudaMemcpyDeviceToDevice);
-        // cudaMemcpy(logits_out, logits, sizeof(Typ) * nPick, cudaMemcpyDeviceToDevice);
-        cub::DeviceRadixSort::SortPairs(d_temp, szTemp, logits, logits_sorted, index, index_sorted, nPick);
-        PrintTensor<Typ>("sort_logits", logits_sorted, true, nPick, 1, 1, 1, 0);
-        PrintTensor<int>("sort_index", index_sorted, true, nPick, 1, 1, 1, 0);*/
-    }
+    // void SortPair(int nPick, int flag = 0x0) override { assert(0); }
 };
 
 /*
@@ -149,7 +109,7 @@ class GeneratOnPrompt {
     std::vector<hLogitsInfo> candLogit;  // candidate of SampFromLogits
     // LogitsInfo_GPU<floatLogits> gpuLogits;   // [todo]
 
-    float delta_max = 0, delta_a = 0, avgConfi = 0., tSample, tPrefill;
+    float delta_max_ = 0, delta_a_ = 0, avgConfi_ = 0., tSample_, tPrefill_;
     // 0.1 – 0.5Mild reduction in repetition; >1.5 Risk of language mixing and degraded quality
     float presence_penalty = 0.0;
     bool display           = true;
@@ -189,7 +149,7 @@ class GeneratOnPrompt {
 
     virtual void OnAntiPrompt(int flag);
     virtual bool Inference(hSAMP samp, int& nPast, int flag = 0x0);
-    virtual void TopK(int idx = -1, int flag = 0x0);
+    // virtual void TopK(int idx = -1, int flag = 0x0);
     virtual void SampFromLogits(int step, int flag = 0x0);
 
    public:
@@ -229,9 +189,11 @@ class GeneratOnPrompt {
     virtual void DisplayAnswer(const std::string& answer, int flag);
 
     virtual void AfterSample(int iter, double elapsed_s, bool isLast = true, int flag = 0x0);
-
+    
+    virtual void Dump(int type, int flag = 0x0);
     friend class Fish;
     friend class Maisui;
+    friend class QWen38_strata;
 };
 typedef shared_ptr<GeneratOnPrompt> hGENERATOR;
 using hChater = hGENERATOR;
@@ -260,4 +222,14 @@ class GOPT_Metropolis : public GeneratOnPrompt {
     virtual ~GOPT_Metropolis() { Clear(); }
 
     // int Generate(int nJob,int flag=0x0) override;
+};
+
+class GOPT_strata : public GeneratOnPrompt {
+   protected:
+    inline static char context_buffer[KOIFISH_CHAT_LIMIT64]{};
+    TOKEN_ID Sample(hBATCH hBatch, bool is_resampling = false) override;
+
+   public:
+    GOPT_strata(hDataToken coral, arrHWIKI& wikis_, Fish* hG_, int flag);
+    virtual ~GOPT_strata() { Clear(); }
 };

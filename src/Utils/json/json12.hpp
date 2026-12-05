@@ -1,14 +1,15 @@
 /**
- * json12
+ * json12 - ordered_json
  * 1. lose the “any Json can be shared freely across threads” guarantee to support
  *      a. "Json& operator[](const std::string& key)" function b. erase c. push_back
  * 2. std::map/unordered_map does not preserve insertion order!
+ * 3. Add JsonParseError
  */
 /* json11
  *
- * json11 is a tiny JSON library for C++11, providing JSON parsing and serialization.
+ * json11 is a tiny json library for C++11, providing json parsing and serialization.
  *
- * The core object provided by the library is json11::Json. A Json object represents any JSON
+ * The core object provided by the library is json11::Json. A Json object represents any json
  * value: null, bool, number (int or double), string (std::string), array (std::vector), or
  * object (map_).
  *
@@ -19,11 +20,11 @@
  * Internally, the various types of Json object are represented by the JsonValue class
  * hierarchy.
  *
- * A note on numbers - JSON specifies the syntax of number formatting but not its semantics,
- * so some JSON implementations distinguish between integers and floating-point numbers, while
- * some don't. In json11, we choose the latter. Because some JSON implementations (namely
+ * A note on numbers - json specifies the syntax of number formatting but not its semantics,
+ * so some json implementations distinguish between integers and floating-point numbers, while
+ * some don't. In json11, we choose the latter. Because some json implementations (namely
  * Javascript itself) treat all numbers as the same type, distinguishing the two leads
- * to JSON that will be *silently* changed by a round-trip through those implementations.
+ * to json that will be *silently* changed by a round-trip through those implementations.
  * Dangerous! To avoid that risk, json11 stores all numbers as double internally, but also
  * provides integer helpers.
  *
@@ -58,6 +59,7 @@
 
 #include <cmath>
 #include <cstddef>
+#include <functional>
 #include <initializer_list>
 #include <iterator>
 #include <map>
@@ -87,6 +89,50 @@
 #endif
 
 namespace json11 {
+
+// Base of all Json exceptions, like nlohmann::json::exception.
+class JsonException : public std::exception {
+   public:
+    const char* what() const noexcept override { return m_.what(); }
+    const int id;
+
+   protected:
+    JsonException(int id_, const char* name, const std::string& msg)
+        : id(id_), m_("[json.exception." + std::string(name) + "." + std::to_string(id_) + "] " + msg) {}
+
+   private:
+    std::runtime_error m_;
+};
+
+// Like nlohmann::json::parse_error.
+class JsonParseError : public JsonException {
+   public:
+    static constexpr size_t npos = static_cast<size_t>(-1);
+    const size_t byte;  // 0-based offset of the offending character, or npos if unknown
+
+    JsonParseError(int id_, size_t byte_, const std::string& what_arg, const std::string& input = std::string())
+        : JsonException(id_, "parse_error", make_message(byte_, what_arg, input)), byte(byte_) {}
+
+   private:
+    static std::string make_message(size_t byte, const std::string& what_arg, const std::string& input) {
+        std::string m = "parse error";
+        if (byte != npos) {
+            if (byte <= input.size() && !input.empty()) {
+                size_t line = 1, lineStart = 0;
+                for (size_t i = 0; i < byte; ++i)
+                    if (input[i] == '\n') {
+                        ++line;
+                        lineStart = i + 1;
+                    }
+                m += " at line " + std::to_string(line) + ", column " + std::to_string(byte - lineStart + 1);
+            } else {
+                m += " at byte " + std::to_string(byte);
+            }
+        }
+        return m + ": " + what_arg;
+    }
+};
+
 template <typename T>
 struct is_std_map : std::false_type {};
 template <typename K, typename V, typename C, typename A>
@@ -98,6 +144,8 @@ class JsonValue;
 
 class Json final {
    public:
+    using exception   = JsonException;
+    using parse_error = JsonParseError;
     // Types
     enum Type { NUL, NUMBER, BOOL, STRING, ARRAY, OBJECT };
 
@@ -105,7 +153,7 @@ class Json final {
     typedef std::vector<Json> array;
     typedef MY_MAP<std::string, Json> object;
 
-    // Constructors for the various types of JSON value.
+    // Constructors for the various types of json value.
     Json() noexcept;                 // NUL
     Json(std::nullptr_t) noexcept;   // NUL
     Json(double value);              // douoble NUMBER
@@ -173,9 +221,18 @@ class Json final {
     bool is_string() const { return type() == STRING; }
     bool is_array() const { return type() == ARRAY; }
     bool is_object() const { return type() == OBJECT; }
+    bool is_primitive() const {
+        switch (type()) {
+            case ARRAY:
+            case OBJECT:
+                return false;
+            default:
+                return true;  // NUL, NUMBER, BOOL, STRING
+        }
+    }
 
-    // The only place that maps C++ types to JSON types.
-    // Returns false (and leaves `out` untouched) if the JSON type doesn't match.
+    // The only place that maps C++ types to json types.
+    // Returns false (and leaves `out` untouched) if the json type doesn't match.
     template <typename T>
     bool try_get(T& out) const {
         using U = std::remove_cv_t<std::remove_reference_t<T>>;
@@ -442,7 +499,7 @@ class Json final {
 
     /* has_shape(types, err)
      *
-     * Return true if this is a JSON object and, for each item in types, has a field of
+     * Return true if this is a json object and, for each item in types, has a field of
      * the given type. If not, return false and set err to a descriptive message.
      */
     typedef std::initializer_list<std::pair<std::string, Type>> shape;
@@ -553,6 +610,15 @@ class JsonValue {
 
 }  // namespace json11
 
+namespace std {
+template <>
+struct hash<json11::Json> {
+    size_t operator()(const json11::Json& j) const noexcept {
+        return std::hash<std::string>()(j.dump());  // simplest: hash the serialized text
+    }
+};
+}  // namespace std
+
 json11::Json jKEY(const json11::Json& jConfig, const std::vector<std::string>& keys, int flag = 0x0);
 inline std::vector<json11::Json> jChilds(const json11::Json& jConfig, const std::vector<std::string>& keys = {}, int flag = 0x0) {
     const json11::Json& jObj = keys.empty() ? jConfig : jKEY(jConfig, keys, flag);
@@ -603,6 +669,6 @@ std::vector<T> J_getArray(const json11::Json& jObj) {
     }
     return val;
 }
-
+using JSON = json11::Json;
 inline std::string J_it2key(const json11::Json::const_iterator& it) { return it.key(); }
 inline json11::Json J_it2value(const json11::Json::const_iterator& it) { return *it; }

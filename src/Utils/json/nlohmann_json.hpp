@@ -9,8 +9,6 @@
  *  \author Yingshi Chen
  */
 
-// #include "simdjson.h"
-
 //     __ _____ _____ _____
 //  __|  |   __|     |   | |  JSON for Modern C++
 // |  |  |__   |  |  | | | |  version 3.11.3
@@ -24578,6 +24576,8 @@ inline void swap(nlohmann::NLOHMANN_BASIC_JSON_TPL& j1, nlohmann::NLOHMANN_BASIC
 // SPDX-FileCopyrightText: 2013-2023 Niels Lohmann <https://nlohmann.me>
 // SPDX-License-Identifier: MIT
 #include <iostream>
+
+#ifdef _nlohmann_json_
 using JSON = nlohmann::ordered_json;
 
 
@@ -24616,6 +24616,7 @@ inline JSON J_it2value(const JSON::const_iterator&it){
 }
 
 void UpdateJConfig(JSON& jConfig,const std::string&jPath);
+#endif  //_nlohmann_json_
 
 // restore clang diagnostic settings
 #if defined(__clang__)

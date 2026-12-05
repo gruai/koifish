@@ -116,8 +116,8 @@ class K_SafeTensors {
             //     valid = false;
             //     continue;
             // }
-            if (tensor->data_offsets[0] > tensor->data_offsets[1]) {
-                ss << key << ".data_offsets.BEGIN " << tensor->data_offsets[0] << " must be less than or equal to data_offsets.END " << tensor->data_offsets[1]
+            if (tensor->data_offsets_[0] > tensor->data_offsets_[1]) {
+                ss << key << ".data_offsets.BEGIN " << tensor->data_offsets_[0] << " must be less than or equal to data_offsets.END " << tensor->data_offsets_[1]
                    << "\n";
                 valid = false;
             }
@@ -128,17 +128,17 @@ class K_SafeTensors {
             }
 
             // data_offsets are absolute offset from the databuffer(file)
-            if (tensor->data_offsets[0] > databuffersize) {
-                ss << "Tensor `" << key << "`.data_offset.BEGIN " << tensor->data_offsets[0] << " exceeds databuffer size " << databuffersize << ".\n";
+            if (tensor->data_offsets_[0] > databuffersize) {
+                ss << "Tensor `" << key << "`.data_offset.BEGIN " << tensor->data_offsets_[0] << " exceeds databuffer size " << databuffersize << ".\n";
                 valid = false;
             }
 
-            if (tensor->data_offsets[1] > databuffersize) {
-                ss << "Tensor `" << key << "`.data_offset.END " << tensor->data_offsets[1] << " exceeds databuffer size " << databuffersize << ".\n";
+            if (tensor->data_offsets_[1] > databuffersize) {
+                ss << "Tensor `" << key << "`.data_offset.END " << tensor->data_offsets_[1] << " exceeds databuffer size " << databuffersize << ".\n";
                 valid = false;
             }
 
-            size_t data_size = tensor->data_offsets[1] - tensor->data_offsets[0];
+            size_t data_size = tensor->data_offsets_[1] - tensor->data_offsets_[0];
 
             if (tensor_size < data_size && data_size % tensor_size != 0) {  // [data,gm,gv]
                 ss << "Data size mismatch. The size in Tensor `" << key << "` is " << tensor_size << ", but the size from data_offsets is " << data_size
@@ -149,8 +149,8 @@ class K_SafeTensors {
             ntensors++;
             if (ntensors == tensors.size()) {
                 // Last element's data_offsets[1] must be equal to databuffer size.
-                if (tensor->data_offsets[1] != databuffersize) {
-                    ss << "The last tensor's data_offset.END(" << tensor->data_offsets[1] << ") must be equal to databufer size " << databuffersize << ".\n";
+                if (tensor->data_offsets_[1] != databuffersize) {
+                    ss << "The last tensor's data_offset.END(" << tensor->data_offsets_[1] << ") must be equal to databufer size " << databuffersize << ".\n";
                     valid = false;
                 }
             }

@@ -13,7 +13,7 @@
 
 hHuaPLAN TOKEN_Planner::MakeInstance(const std::string& nam_, Fish* hFish, std::shared_ptr<BATCH_INPUT> hBatch, int flag) {
     hHuaPLAN hPlan = nullptr;
-    switch (hFish->config.chat_sampler.tpZhuomo) {
+    switch (hFish->config.chat_sampler->tpZhuomo) {
         case CHAT_SAMPLER::MD_DILATE:
             hPlan = std::make_shared<TPLAN_Dilate>(nam_, hFish, hBatch);
             break;
@@ -119,11 +119,11 @@ void HUA_Token::Init(int seq_len, int flag) {
  * signal_noise_ratio based token planner
  */
 TPLAN_SNR::TPLAN_SNR(const std::string& nam_, Fish* hFish, std::shared_ptr<BATCH_INPUT> _hB, int flag)
-    : TOKEN_Planner(nam_ + "_SNR", hFish->config.chat_sampler, -1, _hB->ldT, flag) {
+    : TOKEN_Planner(nam_ + "_SNR", *(hFish->config.chat_sampler), -1, _hB->ldT, flag) {
     int seed    = hFish->config.XI.mask_seed;
     hMaskRander = std::make_shared<GRanderTorch>(seed);
     fNoise      = new float[_hB->nMostSample * samp_len]();
-    nMostStep   = hFish->config.chat_sampler.most_hua;
+    nMostStep   = hFish->config.chat_sampler->most_hua;
     for (int step = 0; step < nMostStep; step++) {
         float scale = RelativeRate(step);
         arrRatio.push_back(1.0 - scale);
@@ -168,7 +168,7 @@ bool TOKEN_Planner::Transition4Batch(int iter, std::shared_ptr<BATCH_INPUT> hBat
 TPLAN_SNR_sequence::TPLAN_SNR_sequence(const std::string& nam_, Fish* hFish, std::shared_ptr<BATCH_INPUT> _hB, int flag) : TPLAN_SNR(nam_, hFish, _hB, flag) {}
 
 TPLAN_Dilate::TPLAN_Dilate(const std::string& nam_, Fish* hFish, std::shared_ptr<BATCH_INPUT> _hB, int flag)
-    : TOKEN_Planner(nam_ + "_dialate", hFish->config.chat_sampler, -1, _hB->ldT, flag) {
+    : TOKEN_Planner(nam_ + "_dialate", *(hFish->config.chat_sampler), -1, _hB->ldT, flag) {
     // hBatch   = _hB;
     int seed  = hFish->config.XI.mask_seed;
     nMostStep = -1;

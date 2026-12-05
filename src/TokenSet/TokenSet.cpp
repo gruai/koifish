@@ -8,10 +8,10 @@
 
 #include "TokenSet.hpp"
 
-#include "../Shoal/gLLM.hpp"
+#include "../Shoal/Fish.hpp"
 #include "../Tensor/Safetensors.hpp"
-#include "../Utils/GST_obj.hpp"
 #include "../Utils/GST_Serialize.hpp"
+#include "../Utils/GST_obj.hpp"
 #include "DataLoader.hpp"
 #include "Dictionary.hpp"
 
@@ -67,7 +67,8 @@ hSAMP SyntheticCoral::S_math(int i, int j, MAP_S2S& q_kv, int flag) {
     q_kv["label"]        = sLabel;
 
     std::shared_ptr<SAMP_JEV> hSamp = std::make_shared<SAMP_JEV>(state, qid, q_kv);
-    hSamp->ToTokens(shared_from_this(), SAMP::RAW);
+    std::vector<TOKEN_ID> tokens;
+    hSamp->ToTokens(shared_from_this(), SAMP::RAW, tokens, -1);
     return hSamp;
 }
 hSAMP SyntheticCoral::S_permutegroup(int i, int j, MAP_S2S& q_kv, int flag) {
@@ -451,13 +452,13 @@ bool Tokenset_PARQUET::Shard2Sample(int id, int flag) {
 }
 
 Tokenset_TEXT::Tokenset_TEXT(const JSON& jit, hTokenizer hDict, int flag) : GlobTokenset(jit, hDict, flag) {
-    fType       = CORAL_TEXT;
+    fType_      = CORAL_TEXT;
     hPickRander = std::make_shared<GRanderTorch>(20260907);  //  20260907 - 独与天地往来 而不敖倪于万物
 }
 
 std::string Tokenset_TEXT::Dump(int typ, int flag) {
     char info[KOIFISH_MOST_LOG];
-    auto sType = std::string(magic_enum::enum_name(fType));
+    auto sType = std::string(magic_enum::enum_name(fType_));
     sprintf(info, "%s %s nV=%d", name.c_str(), sType.c_str(), hDict->nVocab());
     return info;
 }
@@ -723,15 +724,15 @@ size_t GlobTokenset::OnShardFile(int id0, bool load, int flag) {
             _ERROR("Bad version<%d> of data file@\"%s\"\n", header[1], filename);
             K_EXIT(KOIFISH_LOAD_TOKENFILE_HEADER);
         }
-        fType = CORAL_BIN;
+        fType_ = CORAL_BIN;
         fseekCheck(fpShard, 0, SEEK_END);  // seek to end of file
         szFile     = ftell(fpShard);       // read the offset, i.e. file size
         nShardToks = 0;
         bpToken    = -1;
         switch (header[0]) {  //
             case 20240522:    //  hellaswag dataset
-                tpSample = HellaSwag;
-                bpToken  = 2;
+                tpSample_ = HellaSwag;
+                bpToken   = 2;
                 // int nMostCompletion =4,can_fit_examples = (int) (B / nMostCompletion);
                 longest_example_bytes = header[3];
                 nShardSamples         = header[2];
@@ -779,25 +780,7 @@ size_t GlobTokenset::OnShardFile(int id0, bool load, int flag) {
                   shard_samps.size());
         }
     }
-    if (tpSample == RANDOM_GENERATE) {
-        /*
-        if(load){
-            int nT = (file_size_bytes-header_bytes)/bpToken;
-            assert(nT==nTok0);
-            tokens.resize(nT);
-            fseekCheck(fpShard, (int) header_bytes, SEEK_SET);
-            uint16_t *tmp16=new uint16_t[nT];
-            if(fread(tokens.data(),szT,nT,fpShard)!=nT) {
-                _INFO("Error: file size is not as expected\n");
-                return 0x0;
-            }else{
-                nT = min(nT,1024);
-                for(int i=0;i<nT;i++){
-                    assert(0<=tokens[i] && tokens[i]<nVocab);
-                }
-            }
-            delete[] tmp16;
-        }*/
+    if (tpSample_ == RANDOM_GENERATE) {
     }
 
     if (load) {
@@ -825,7 +808,12 @@ TOKEN_ID TokenCoral::At(size_t pos) {
     return token;
 }
 
-bool TokenCoral::Serialize(const std::string& path, bool isSave, int flag) {
+bool TokenCoral::getTokens(size_t start, size_t len, std::vector<TOKEN_ID>& tokens, SAMP::S2TOKEN s2token, int flag)   const   {
+    NOT_IMPLEMENTED;
+    return false;
+}
+
+bool TokenCoral::Serialize(const fPath& path, bool isSave, int flag) {
     try {
         FSerial S(path, isSave, flag);
         if (!S.isValid())
@@ -847,6 +835,40 @@ bool TokenCoral::Serialize(const std::string& path, bool isSave, int flag) {
                 return false;
             for (auto token : tokens) {
                 if (token < 0 || token >= nVocab) {
+                    return false;
+                }
+            }
+        }
+
+        return true;
+    } catch (...) {
+        return false;
+    }
+}
+
+bool Tokenset_Minimind::Serialize(const fPath& path, bool isSave, int flag) {
+    try {
+        FSerial S(path, isSave, flag);
+        if (!S.isValid())
+            return false;
+
+        _INFO("%s %s@%s...", __func__, isSave ? "save@" : "load@", path.c_str());
+        CHECK_(S.Serial(nVocab, isSave, flag));
+        CHECK_(S.Serial(nUnique, isSave, flag));
+        CHECK_(S.Serial(fsize, isSave, flag));
+        CHECK_(S.Serial(nDialect, isSave, flag));
+        CHECK_(S.Serial(item_offsets_, isSave, flag));
+        // CHECK_(S.Serial(tokens, isSave, flag));
+        if (nDialect > 0) {
+            // CHECK_(S.Serial(dialect, isSave, flag));
+            // CHECK_(S.Serial(mapT2T, isSave, flag));
+        }
+        if (isSave) {
+        } else {
+            if (item_offsets_.size() == 0)
+                return false;
+            for (auto offset : item_offsets_) {
+                if (offset < 0) {
                     return false;
                 }
             }
@@ -1054,7 +1076,7 @@ Tokenset_JSONL::Tokenset_JSONL(const JSON& jit, hTokenizer hDict, const string& 
     // auto k          = jit.key();
     // auto v          = jit.value();
     auto v          = jit;
-    enable_thinking = hDict->config.chat_sampler.enable_thinking;
+    enable_thinking = hDict->config.chat_sampler->enable_thinking;
     assert(!enable_thinking && "Koifish don't support enable_thinking mode now!");
     // rSampling = jKV(v, {"samp"}, rSampling);
     std::vector<string> features;
@@ -1094,7 +1116,7 @@ Tokenset_JEV::Tokenset_JEV(const JSON& jit, hTokenizer hDict, const string& form
 
 std::string Tokenset_JEV::Dump(int typ, int flag) {
     char info[KOIFISH_MOST_LOG];
-    auto sType = std::string(magic_enum::enum_name(fType));
+    auto sType = std::string(magic_enum::enum_name(fType_));
     sprintf(info, "%s %s nV=%d", name.c_str(), sType.c_str(), hDict->nVocab());
     return info;
 }
@@ -1118,7 +1140,7 @@ std::string Tokenset_JSONL::toChatML(const JSON& jMsg, int flag) {
     }
     assert(hDict != nullptr);
 
-    std::string result = hDict->config.chat_sampler.toChatML(lines);
+    std::string result = hDict->config.chat_sampler->toChatML(lines);
 
     return result;
 }

@@ -26,18 +26,19 @@ shared_ptr<EDGE_DEVICES> EDGE_DEVICES::GetInstance(const CLI_params& config, int
     // weights for ffn
     void* w1[MAX_LAYERS]; // (n_experts?, ff, dim)
     void* w2[MAX_LAYERS]; // (n_experts?, dim, ff)
+
     void* w3[MAX_LAYERS]; // (n_experts?, ff, dim)
     // biases for qkv (qwen)
     float* bqkv[MAX_LAYERS]; // ((n_heads + n_kv_heads * 2) * head_dim)
     // moe gate weights (mixtral)
     void* moegate[MAX_LAYERS]; // (n_experts, dim)
 */
-bool NLP_AutoRegressive::Init(const vector<hWIKI>& wikis_, int flag) {
+bool NLP_AutoRegressive::Init(const vector<hWIKI>& _wikis, int flag) {
     auto train_params = config.common;
     if (train_params.seed == -1) {
         train_params.seed = time(NULL);
     }
-    wikis = wikis_;
+    wikis_ = _wikis;
     hEDS  = EDGE_DEVICES::GetInstance(config);
     if (hDict == nullptr) {
         if (!InitTokenCoral())  //
@@ -47,10 +48,10 @@ bool NLP_AutoRegressive::Init(const vector<hWIKI>& wikis_, int flag) {
         hOPT = std::make_shared<OPT_Muon>(this, config, flag);
     else
         hOPT = std::make_shared<OPT_Adam>(this, config, flag);
-    if (wikis.size() == 0) {
+    if (wikis_.size() == 0) {
         _INFO("[WIKI] OFF\n");  // return false;
     } else {
-        teach = wikis[0]->teach;
+        teach_ = wikis_[0]->teach;
     }
 
     hDistler = nullptr;  // config.sigma=="" ? nullptr : std::make_shared<Distillation>(this,config,0x0);     //ADD SIGMA
@@ -140,7 +141,7 @@ string NLP_AutoRegressive::__repr__(string& suffix, string& prefix, int flag) {
         }
     }
     _T_repr_(target_label, "  target(ID)=", buf);
-    for (auto wiki : wikis) {
+    for (auto wiki : wikis_) {
         if (wiki->exLogits != nullptr) {
             string a = "   ex_logits@" + wiki->title + "=";
             // _T_repr_(wiki->exLogits,a.c_str(),buf);
@@ -189,12 +190,12 @@ hGTensor SLP::UpdateGensor(int flag) {
     return h;
 }
 
-std::string NLP_AutoRegressive::Name() { return name; }
+std::string NLP_AutoRegressive::Name() { return name_; }
 
 // REF: ggml_compute_forward_dup_bytes
 void Fish::CopyWeight(const Fish* src, int flag) {
-    if (wiki_tutor != nullptr) {
-        assert(wiki_tutor == src->wiki_tutor);
+    if (wiki_tutor_ != nullptr) {
+        assert(wiki_tutor_ == src->wiki_tutor_);
         return;
     }
 }
@@ -256,13 +257,14 @@ bool NLP_AutoRegressive::InitTokenCoral(int flag) {
         return false;
     return true;
 }
-bool Fish::InitTokenCoral(int flag) {
-    _INFO("[Tokenset] InitCoral ... \n");
+bool Fish::InitTokenCoral(int flag) {    
     void* hLLM = nullptr;
     if (config.dict.type == "koifish_v0") {
-        config.model.sTokenJsonPath   = "./assets/tokenizer/tokenizer.json";
-        config.model.sTokenConfigPath = "./assets/tokenizer/tokenizer_config.json";
+        config.model.dirTokenizer = "./assets/tokenizer/";
+        // config.model.sTokenJsonPath   = "./assets/tokenizer/tokenizer.json";
+        // config.model.sTokenConfigPath = "./assets/tokenizer/tokenizer_config.json";
     }
+    _INFO("[Tokenset] InitCoral @\"%s\" ... \n", config.model.dirTokenizer.c_str());
     switch (arch) {
         case MODEL_ARCH::NLP_GPT2:
         case MODEL_ARCH::NLP_GPT2_char:
@@ -272,9 +274,9 @@ bool Fish::InitTokenCoral(int flag) {
             } else {
                 // hDictVAE = std::make_shared<CDict_GPT2>(this);
                 hDict = std::make_shared<GTokenizer_GPT2>(this);
-                if (wikis.size() > 0) {                      // lama()!= nullptr
-                    hDict->ReserveVocab(wikis[0]->n_vocab);  // vocab.resize(wikis[0]->n_vocab);
-                    hDict->S.bos = wikis[0]->bos, hDict->S.eos = wikis[0]->eos;
+                if (wikis_.size() > 0) {                      // lama()!= nullptr
+                    hDict->ReserveVocab(wikis_[0]->n_vocab);  // vocab.resize(wikis[0]->n_vocab);
+                    hDict->S.bos = wikis_[0]->bos, hDict->S.eos = wikis_[0]->eos;
                     // hLLM = wikis[0]->lmodel;
                 } else {
                     int n_vocab = 50257;
@@ -302,7 +304,8 @@ bool Fish::InitTokenCoral(int flag) {
             hDict = std::make_shared<GTokenizer_QWEN3>(this);
             break;
         case MODEL_ARCH::NTP_QWEN38_STRATA:
-            hDict = std::make_shared<GTokenizer_STRATA>(this);
+            hDict = std::make_shared<GTokenizer_QWEN3>(this);
+            // hDict = std::make_shared<GTokenizer_STRATA>(this);
             break;
         case MODEL_ARCH::MD_QWEN:
         case MODEL_ARCH::MD_AR_QWEN: {
@@ -390,7 +393,7 @@ bool NLP_AutoRegressive::InitInput(void* ctx_build, bool isMask, int flag) {
 
 bool NLP_AutoRegressive::CreateExlogists(hWIKI wiki, uint32_t n_ctx, uint32_t n_batch, int flag) {
     auto ctx = GetGGCTX();
-    if (teach == WIKI::_OFF)
+    if (teach_ == WIKI::_OFF)
         return false;
     int64_t nV = nClass();
     assert(wiki->n_vocab >= nV);
@@ -452,7 +455,7 @@ void NLP_AutoRegressive::Train(int flag) {
     Optimizer::RESULT result = hOPT->Search(nullptr, loss, target_label, config);
     assert(result == Optimizer::OK || result == Optimizer::DID_NOT_CONVERGE);
     double ms = GST_ms() - now;
-    _INFO("\n[%s]: ", hOPT->sTrainStage.c_str());
+    _INFO("\n[%s]: ", hOPT->sTrainStage_.c_str());
     _TIME_INFO("Total time=", ms);
     _INFO("\n\n");
 }
@@ -480,10 +483,10 @@ void NLP_AutoRegressive::InitModel(int flag) {
                                  : tpFFN == FFN_TYPE::ONLY_RMSNormal ? "RMS Normal"
                                                                      : "other");
     // _INFO("\t type of ATTENTION=%s P=%s \n",tpATT==ATTENTION_TYPE::BROWN ? "BROWN":"QKV",BROWN_Motion::Transfer_1?"Token":"TokenEmbed");
-    tmpExLogis.clear();
+    tmpExLogis_.clear();
     if (role == MODEL_ROLE::SWARM_FOLLOWER) {
     } else {
-        for (auto wiki : wikis) {
+        for (auto wiki : wikis_) {
             CreateExlogists(wiki, n_ctx, train_params.n_batch);
         }
         if (role == MODEL_ROLE::SWARM_HEAD) {
@@ -491,10 +494,10 @@ void NLP_AutoRegressive::InitModel(int flag) {
         }
     }
 
-    if (tmpExLogis.size() > 0 && !isLocalInfer) {
+    if (tmpExLogis_.size() > 0 && !isLocalInfer) {
         // exLogits = GT(this, typNUMBER::F32, n_vocab,  n_ctx, train_params.n_batch);
-        if (teach == WIKI::_LOGITS_GATE) {
-            mom.embed2w = GT(this, typNUMBER::F32, {n_embd, (int)(tmpExLogis.size()) + 1});
+        if (teach_ == WIKI::_LOGITS_GATE) {
+            mom.embed2w = GT(this, typNUMBER::F32, {n_embd, (int)(tmpExLogis_.size()) + 1});
         }
     }
     nParams = 0;
@@ -527,7 +530,7 @@ void NLP_AutoRegressive::Dump(int type, int flag) {
         _INFO("\t LARS(t_max=%g)\n", config.lars_ratio);
 
     std::sort(optParams.begin(), optParams.end(), [](const hGTensor& a, const hGTensor& b) { return strcmp(a->name, b->name) < 0; });
-    _INFO("====== Params Table ======\n");
+    _INFO("====== Params Table of %s ======\n", Name().c_str());
     for (auto t : optParams) {
         if (t->gama_param != nullptr) {
             // string sX = "Q<"+std::to_string(t->hQuant->params.default_bits)+">";
@@ -581,7 +584,7 @@ int Fish::BackwardOnRLS(int iter, int flag) {
     hGTensor cur = cls->delta;
     hFuyou afu   = hRLS->afu;
     if (!afu->Backward(cur))
-        return hOPT->status;
+        return hOPT->status_;
 
     //  Head to follower
     if (iter >= config.fuyou.nWarmup() && hRLS->fuyouSwarm.size() > 1) {  //  memory
