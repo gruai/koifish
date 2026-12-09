@@ -1,0 +1,9 @@
+# .clang-tidy
+Checks: '-*,readability-identifier-naming'
+WarningsAsErrors: ''
+HeaderFilterRegex: '^.*/(src|include)/.*$'   # adjust to your own source dirs
+CheckOptions:
+  - key: readability-identifier-naming.PrivateMemberSuffix
+    value: '_'
+  - key: readability-identifier-naming.ProtectedMemberSuffix
+    value: '_'

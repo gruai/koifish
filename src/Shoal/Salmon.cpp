@@ -149,10 +149,10 @@ int Salmon::Chat(int iter, int flag) {
 }
 
 bool GOPT_Diffusion::OnLogits(hSAMP hSamp, shared_ptr<FeatPicker> logitsPicker, int flag) {
-    D2H(hClsLogits->data, hClsLogits->host_data, hClsLogits->nByte());
+    D2H(hClsLogits_->data, hClsLogits_->host_data, hClsLogits_->nByte());
     maskLogits = originLogits;
 
-    switch (samp_params.tpZhuomo) {
+    switch (samp_params_.tpZhuomo) {
         case CHAT_SAMPLER::MD_DILATE:  // maskLogits is fixed
 
             break;
@@ -175,35 +175,35 @@ bool GOPT_Diffusion::OnLogits(hSAMP hSamp, shared_ptr<FeatPicker> logitsPicker, 
  */
 TOKEN_ID GOPT_Diffusion::Sample(hBATCH hB, bool is_resampling) {
     if (hB != nullptr)
-        hBatch = hB;
+        hBatch_ = hB;
 
-    int nOriginMask = originLogits.size(), dump_each = 1, nPreFill = hBatch->nTokens(BATCH_INPUT::F_PROMPT_LEN);  //
-    generated_tokens = nOriginMask;
+    int nOriginMask = originLogits.size(), dump_each = 1, nPreFill = hBatch_->nTokens(BATCH_INPUT::F_PROMPT_LEN);  //
+    generated_tokens_ = nOriginMask;
     // planner   = std::make_shared<TOKEN_Planner>("Huaer of chat", samp_params, samp_params.most_step, nOriginMask, 0x0);
-    planner = hBatch->hHuaPLAN;
-    planner->Init(-1, hB);
-    planner->Dump();
-    planner->Init4Prefill(nPreFill, nPreFill + 1, TOKEN_Planner::F_ABSOLUTE_ID);
+    planner_ = hBatch_->hHuaPLAN;
+    planner_->Init(-1, hB);
+    planner_->Dump();
+    planner_->Init4Prefill(nPreFill, nPreFill + 1, TOKEN_Planner::F_ABSOLUTE_ID);
     auto tokenizer = fish_0->GetTokenizer();
-    assert(planner != nullptr);
-    int nStep         = planner->arrGroup.size(), stp;
+    assert(planner_ != nullptr);
+    int nStep         = planner_->arrGroup.size(), stp;
     double start_time = GST_ms(), confi_sum = 0.0;
     SUM::tX1 = 0.0;
     float s;
     TOKENS nativeToks;
     for (stp = 0; stp < nStep; stp++) {
         string sentence;
-        if (hBatch->nNoiseToken == 0)
+        if (hBatch_->nNoiseToken == 0)
             break;
-        fish_0->Evaluate({tsChat}, DL_BATCH_UPATE::BATCHofEMBED);
+        fish_0->Evaluate({tsChat_}, DL_BATCH_UPATE::BATCHofEMBED);
         OnLogits(nullptr, nullptr);
         int n1 = 0, n2 = 0, pos, nMask = maskLogits.size();
-        switch (samp_params.tpZhuomo) {
+        switch (samp_params_.tpZhuomo) {
             case CHAT_SAMPLER::MD_PUMA:
             case CHAT_SAMPLER::MD_DILATE:
             case CHAT_SAMPLER::MD_SNR: {
                 candLogit.clear();
-                std::vector<int> picks = planner->arrGroup[stp];  // planner->PickGroup(stp, maskLogits.size(), 0x0);
+                std::vector<int> picks = planner_->arrGroup[stp];  // planner->PickGroup(stp, maskLogits.size(), 0x0);
                 // if(stp==nStep-1)
                 //     assert(picks.size()==maskLogits.size());
                 for (int pick : picks) {
@@ -215,7 +215,7 @@ TOKEN_ID GOPT_Diffusion::Sample(hBATCH hB, bool is_resampling) {
             } break;
             default:  // path_Plan
                 s       = (stp + 1) * 1.0f / nStep;
-                nToMask = hBatch->nNoiseToken * (1.0 - s);
+                nToMask = hBatch_->nNoiseToken * (1.0 - s);
                 break;
         }
         if (candLogit.size() == 0)
@@ -253,8 +253,8 @@ TOKEN_ID GOPT_Diffusion::Sample(hBATCH hB, bool is_resampling) {
         if (tokenizer->isDialect) {
             tokens = tokenizer->Translate(tokens);
         }
-        hBatch->FillTokens(0, tokens, 0, 0x0);
-        tokens = hBatch->curTokens();
+        hBatch_->FillTokens(0, tokens, 0, 0x0);
+        tokens = hBatch_->curTokens();
     }
     // SUM::tX1 += (double)(GST_ms() - start_time) / 1000.0;
     // cur_answer = tokenizer->Decode(tokens);

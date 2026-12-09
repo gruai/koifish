@@ -39,7 +39,7 @@ bool NLP_AutoRegressive::Init(const vector<hWIKI>& _wikis, int flag) {
         train_params.seed = time(NULL);
     }
     wikis_ = _wikis;
-    hEDS  = EDGE_DEVICES::GetInstance(config);
+    hEDS   = EDGE_DEVICES::GetInstance(config);
     if (hDict == nullptr) {
         if (!InitTokenCoral())  //
             return false;
@@ -257,7 +257,7 @@ bool NLP_AutoRegressive::InitTokenCoral(int flag) {
         return false;
     return true;
 }
-bool Fish::InitTokenCoral(int flag) {    
+bool Fish::InitTokenCoral(int flag) {
     void* hLLM = nullptr;
     if (config.dict.type == "koifish_v0") {
         config.model.dirTokenizer = "./assets/tokenizer/";
@@ -530,20 +530,26 @@ void NLP_AutoRegressive::Dump(int type, int flag) {
         _INFO("\t LARS(t_max=%g)\n", config.lars_ratio);
 
     std::sort(optParams.begin(), optParams.end(), [](const hGTensor& a, const hGTensor& b) { return strcmp(a->name, b->name) < 0; });
-    _INFO("====== Params Table of %s ======\n", Name().c_str());
-    for (auto t : optParams) {
-        if (t->gama_param != nullptr) {
-            // string sX = "Q<"+std::to_string(t->hQuant->params.default_bits)+">";
-            t->gama_param->DumpX(0x0);
-        } else
-            t->DumpX(0x0);
-    }
-    switch (type) {
-        case KOIFISH_OUTOF_GPUMEMORY:
-            memBuffer->Dump(type);
+    _INFO("====== Params Table of \"%s\" ======\n", Name().c_str());
+    switch (phase) {
+        case P_CHAT_1:
             break;
         default:
-            break;
+            for (auto t : optParams) {
+                if (t->gama_param != nullptr) {
+                    // string sX = "Q<"+std::to_string(t->hQuant->params.default_bits)+">";
+                    t->gama_param->DumpX(0x0);
+                } else if(0){
+                    t->DumpX(0x0);
+                }                    
+            }
+            switch (type) {
+                case KOIFISH_OUTOF_GPUMEMORY:
+                    memBuffer->Dump(type);
+                    break;
+                default:
+                    break;
+            }
     }
     fflush(stdout);
 }

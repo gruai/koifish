@@ -24,8 +24,8 @@ INSPECT::~INSPECT() {
 #include "../Manifold/HotPicker.hpp"
 
 bool PROBER::Inject(std::shared_ptr<Fish> hFish_, int flag) {
-    hFish   = hFish_;
-    neurons = hFish->GetNeurons(sNeuron, nid_0, nid_1);
+    hFish_   = hFish_;
+    neurons = hFish_->GetNeurons(sNeuron, nid_0, nid_1);
     assert(!neurons.empty());
     int ldH = hFish_->config.nEmbed();
     switch (tpFeat) {
@@ -44,7 +44,7 @@ bool PROBER::Inject(std::shared_ptr<Fish> hFish_, int flag) {
 }
 
 void PROBER::Dump(int typ, int flag) const {
-    _INFO("[Prober_%s] nInject=%ld @\"%s\" of \"%s\"\n", name.c_str(), neurons.size(), sNeuron.c_str(), hFish->Name().c_str());
+    _INFO("[Prober_%s] nInject=%ld @\"%s\" of \"%s\"\n", name.c_str(), neurons.size(), sNeuron.c_str(), hFish_->Name().c_str());
 }
 
 PROBER::PROBER(CSTRING& nam_, CSTRING& sN, int n0, int n1, FEAT_TYPE tpF, int flag) : name(nam_), sNeuron(sN), nid_0(n0), nid_1(n1), tpFeat(tpF) {
@@ -58,7 +58,7 @@ bool PROBER::CollectFeats(GeNeuron* nn, hGTensor tnsor, int flag) {
     if (fTensor == nullptr)
         fTensor = nn->out;
     assert(hPicker != nullptr);
-    hBATCH hBatch     = hFish->curBatch(0x0);
+    hBATCH hBatch     = hFish_->curBatch(0x0);
     hGTensor raw_feat = hPicker->raw_feat;
     int sampInBatch = fTensor->ne[2], ldT = fTensor->ne[1], ldH = fTensor->ne[0], i, samp, nSamp = raw_feat->ne[0];
     int pid           = hPicker->nPickSamp;

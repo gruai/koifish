@@ -198,8 +198,8 @@ int Maisui::ChatOnSamps(int iter, int flag) {
     hChater gopt                        = GeneratOnPrompt::MakeInstance(coral, wikis_, backbone.get(), flag);
     backbone->gopt_                      = gopt;
     SetPhase(P_EVAL_);
-    assert(gopt->hBatch == nullptr);
-    gopt->hBatch = coral->GetNanny()->GetCurBatch();
+    assert(gopt->hBatch_ == nullptr);
+    gopt->hBatch_ = coral->GetNanny()->GetCurBatch();
     // coral->Evaluate({coral}, SAMPLEofSHARD);
     coral->GetNanny()->QiWu(SAMPLEofSHARD, 0x1000);
     return 0x0;
@@ -208,7 +208,7 @@ int Maisui::ChatOnSamps(int iter, int flag) {
     double start_time = 0, eval = 0;
 
     ;
-    hBATCH hBatch = gopt->hBatch;
+    hBATCH hBatch = gopt->hBatch_;
     // DEBUG.T_generate_most_layer = 1;
     DEBUG.verGenerate     = DEBUG.cmd_p1;  // use this flag to comparse accu/time of different version
     DEBUG.T_cuQK          = 0;
@@ -216,11 +216,11 @@ int Maisui::ChatOnSamps(int iter, int flag) {
     // g_dump_level          = -1;
     string cur_answer, rendered_prompt;
     gopt->OnPrompt(iter, nullptr);
-    int num_prompt_tokens = gopt->hBatch->nTokens(BATCH_INPUT::F_PROMPT_LEN);  // nPrefill;
+    int num_prompt_tokens = gopt->hBatch_->nTokens(BATCH_INPUT::F_PROMPT_LEN);  // nPrefill;
     for (int i = 0; i < num_prompt_tokens - 1; i++) {                          // prefill
-        eval = Evaluate({gopt->tsChat}, DL_BATCH_UPATE::BATCHofEMBED);
-        gopt->hBatch->tok_pos++;
-        if (gopt->hBatch->tok_pos == 1) {  // nRound == 2
+        eval = Evaluate({gopt->tsChat_}, DL_BATCH_UPATE::BATCHofEMBED);
+        gopt->hBatch_->tok_pos++;
+        if (gopt->hBatch_->tok_pos == 1) {  // nRound == 2
             DEBUG_HERE;
             // K_EXIT(KOIFISH_EXIT_DEBUG);
         }
@@ -313,7 +313,7 @@ int Fish::ChatOnCoral(hDataToken coral, int flag) {
     hTokenizer tokenizer = GetTokenizer();
     assert(isAtPhase({P_EVAL_CHAT}));
     hBATCH hBatch = hNany->GetCurBatch();
-    gopt_->hBatch  = hBatch;
+    gopt_->hBatch_  = hBatch;
 
     bool isOnly1Token = true;   //DEBUG.cmd_p1;  // true of false
     bool isDump       = false;         // iBatch % DEBUG.dump_Eval_each == 0;
@@ -363,7 +363,7 @@ int Fish::ChatOnCoral(hDataToken coral, int flag) {
             hBatch->tok_pos++;
             assert(hBatch->tok_pos <= seq_len);
             token = gopt_->Sample(hBatch);  // 1866=true  9454=yes 2753=No
-            gopt_->generated_tokens++;
+            gopt_->generated_tokens_++;
             if (token == tokenizer->S.eos || hBatch->tok_pos >= seq_len) {  //  stop generation if get EOS token
                 if (hBatch->tok_pos >= seq_len) {
                     if (outer_phase == P_TRAIN)
@@ -409,18 +409,18 @@ int Fish::ChatOnCoral(hDataToken coral, int flag) {
 bool GeneratOnPrompt::OnLogits(hSAMP hSamp, shared_ptr<FeatPicker> hPicker, int flag) {
     int nV = -1;
     if (hSamp == nullptr) {                                                 //  logits0 == 0 && logits1 == -1
-        D2H(hClsLogits->data, hClsLogits->host_data, hClsLogits->nByte());  //
-        nV = hClsLogits->ne[1];
+        D2H(hClsLogits_->data, hClsLogits_->host_data, hClsLogits_->nByte());  //
+        nV = hClsLogits_->ne[1];
     } else {
         int logits0 = hSamp->nPrefill - 1, logits1 = logits0 + 1;  // nPrefill = 213
         nV = logits1 - logits0;
         // assert(fish_0->arrPicker.size()==1) ;
         // hFeatPicker logitPicker = fish_0->arrPicker[0];
-        size_t off_0 = hClsLogits->Offset(0, logits0, 0, 0), off_1 = hClsLogits->Offset(0, logits1, 0, 0);
+        size_t off_0 = hClsLogits_->Offset(0, logits0, 0, 0), off_1 = hClsLogits_->Offset(0, logits1, 0, 0);
         assert(off_1 > off_0);
-        D2H((hBITARR)hClsLogits->data + off_0, (hBITARR)hClsLogits->host_data, off_1 - off_0);
+        D2H((hBITARR)hClsLogits_->data + off_0, (hBITARR)hClsLogits_->host_data, off_1 - off_0);
     }
-    int ldH = hClsLogits->ne[0];
+    int ldH = hClsLogits_->ne[0];
     // hClsLogits->Print("_logits",0,-1);
     // PrintTensor<floatLogits>("host", (floatLogits*)hClsLogits->host_data, false, ldH, nV, 1, 1, -1);
     // _INFO("\n%s(Invalid logits!)%s\n", COLOR_RED, COLOR_RESET);

@@ -62,6 +62,13 @@ struct JINJA {
     // virtual std::string GetUserPrompt_(const std::string& prompt_0, int flag = 0x0);
 };
 
+struct DontREPEAT {
+    float multiplier = 0.8f;
+    float base       = 1.75f;
+    int leastDup = 2, maxDup = 50;
+    float Penalty(int len) { return multiplier * std::pow(base, static_cast<float>(len - leastDup)); }
+};
+
 // one sample(conversation) in ChatML format(support multi_turn)
 struct ChatML_samp {
     TOKEN_ID eoc;  // end of conversation
@@ -111,6 +118,7 @@ class CHAT_SAMPLER {
     CHAT_MODE mode  = CHAT_MODE::YABA;
     int test_every  = -1;  // called in training process
 
+    DontREPEAT dry;  // Don't Repeat Yourself
     // 0.8–1.2 for open‑ended chat   0.0–0.3 for deterministic tasks(Extraction, classification, routing, SQL, json, code generation)
     //  keeps only the smallest set of tokens whose total probability exceeds p, then renormalizes and samples from that set.
     float temperature_ = 1.0f;

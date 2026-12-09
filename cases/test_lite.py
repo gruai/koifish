@@ -33,10 +33,16 @@ def CheckResult(df,line,golden,title="",rel_tol=1e-05):
         print(f"CheckResult failed@{title}! loss={a} golden={golden}\n")
         assert(0)
 
-def xtest_strata():    
-    content = bubble_one("EvalChat on many questions", " --hf ./Models/Qwen3-0.6B/ --coral \"/all_datasets/Jev/boolq/data/validation*.parquet\"")    
-    assert "does hot and sour soup have a lot of sodium?\n<|im_start|>assistant\n<think>\n\n</think>\n\ntrue   confi=1" in content 
+def xtest_chat_strata():    
+    content = bubble_one("Chat_Strata", "--strata \"/all_datasets/strata-data/qwen/IQ3_S/\" --hf_tokenizer \"./assets/tokenizer_QW38/\" --pack \"/home/cys/Github/infer/Strata-data/packs/iq3_s/\" --prompts \"Sally (a girl) has 3 brothers. Each brother has 2 sisters. How many sisters does Sally have?\" --mtp \"/home/cys/Github/infer/Strata-data/mtp/rt\" --max-context 65536 ")    
+    assert "has 1 sister" in content 
 
+def xtest_minimind_60M():    
+    most_iter = 60
+    title = "minimind_pretrain"    # "train_target":"gama" in json file
+    dfTrain = koifish_one(title, sExe, "./cases/qwen3/qwen3_596M_q4.json", most_iter=most_iter, train_csv="./Train@[climb]_info_.csv")    
+    CheckResult(dfTrain,most_iter,10.291,title=title,rel_tol=0.001)      
+    
 def xtest_EvalChat():    
     content = bubble_one("EvalChat on many questions", " --hf ./Models/Qwen3-0.6B/ --coral \"/all_datasets/Jev/boolq/data/validation*.parquet\"")    
     assert "does hot and sour soup have a lot of sodium?\n<|im_start|>assistant\n<think>\n\n</think>\n\ntrue   confi=1" in content
@@ -52,11 +58,6 @@ def test_chat_dcoder():
     content = bubble_one("chat_dcoder"," --hf ./Models/dcoder/ --prompts \"Write a quick sort algorithm in c++.\" --seq_len 640 --temperature 0.5 --md_method \"dilate\"") 
     assert "This implementation ensures that the pivot is at the array, and the elements and right of the pivot are the boundaries of the sorted array."  in content
 
-
-def xtest_chat_qwen3_4B_awq():    
-    content = bubble_one("chat_qwen3_4B_awq"," --hf ./Models/Qwen3-4B-AWQ/ --prompts \"Sally (a girl) has 3 brothers. Each brother has 2 sisters. How many sisters does Sally have?\"")  #  "./cases/qwen3/qwen3_4B.json"
-    assert "Answer: \\boxed{1}" in content  or "Answer: 1" in content or "Answer:1" in content or "answer:1" in content  or "answer is:1" in content # "Answer: 1"   "✅ Final Answer:1 ✅"  "Answer: 1 ✅"  "✅Answer: 1"
-    # assert "3 sisters" in content
 
 def test_qwen3_596M_q4():    
     most_iter = 60
@@ -182,7 +183,10 @@ def no_test_pp_gpt2():
     # print(dfLoss)
     CheckResult(dfLoss,0,0.2476,title=title,rel_tol=1e-03)       #   0.24766387 0.01475318    
 
-
+def test_chat_qwen3_4B_awq():    
+    content = bubble_one("chat_qwen3_4B_awq"," --hf ./Models/Qwen3-4B-AWQ/ --prompts \"Sally (a girl) has 3 brothers. Each brother has 2 sisters. How many sisters does Sally have?\"")  #  "./cases/qwen3/qwen3_4B.json"
+    assert "Sally has 1 sister" in content  or "Answer: \\boxed{1}" in content  or "Answer: 1" in content or "Answer:1" in content or "answer:1" in content  or "answer is:1" in content # "Answer: 1"   "✅ Final Answer:1 ✅"  "Answer: 1 ✅"  "✅Answer: 1"
+    # assert "3 sisters" in content
     
 # def test_add_negative_numbers():
 #     assert add(-1, -5) == -6
@@ -205,14 +209,14 @@ if __name__ == '__main__':
     # test_mdm_coder()
     # test_mdm_tiny()
     # test_gpt2_774M()
-
-    test_chat_qwen3_596M()
+    # test_strata()
+    # test_chat_qwen3_596M()
     # test_chat_qwen3_0_6B()  
     # test_sft_qwen3_mimimind() 
     # test_qwen3_596M()
     # test_ising_596M()
     # xtest_chat_qwen3_4B()
-    # test_chat_qwen3_4B_awq()
+    test_chat_qwen3_4B_awq()
     # xtest_batch_qwen3_4B()
 
     # test_pp_gpt2()

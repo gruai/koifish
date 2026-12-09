@@ -32,6 +32,7 @@
 #include "../Shoal/Fish.hpp"
 #include "../TokenSet/Dictionary.hpp"
 #include "../Utils/GST_Serialize.hpp"
+#include "Batch.hpp"
 
 namespace fs = std::filesystem;
 
@@ -120,27 +121,6 @@ bool QWen38_strata::Build(int flag) {
     return true;
 }
 
-int QWen38_strata::Chat(int iter, int flag) {
-    int seq_len = curChatLen(), user_turn = 1, next, token, nRound = 0;  // pos = 0,
-    hTokenizer tokenizer = GetTokenizer();
-    double start_time = 0, eval = 0;
-    string rendered_prompt;
-    hChater gopt = GetGenerator();
-    gopt->InitRandomState();
-    Head4Token* header = GetNeuron<Head4Token>("Head4Token", 0);
-    // g_dump_level          = -1;
-
-    gopt->OnPrompt(iter, nullptr);
-    start_time = GST_ms();
-    SUM::tX1 = 0.0, SUM::tQKV_forw = 0.0, SUM::tFFN = 0.0, SUM::tPreLogits = 0.0;
-    token = gopt->Sample(nullptr);
-
-    double tSample = (double)(GST_ms() - start_time) / 1000.0;
-    gopt->AfterSample(iter, tSample);
-
-    return 0x0;
-}
-
 /**
 
  */
@@ -152,31 +132,27 @@ TOKEN_ID GOPT_strata::Sample(hBATCH hB, bool is_resampling) {
     //     "248045, 8678, 198, 24342, 286, 4879, 369, 716, 310, 830, 11553, 13, 5044, 1683, 15060, 1472, 279, 3274, 11, 9307, 1328, 30800, 11, 2814, 47675, "
     //     "25605, 11, 321, 60445, 55404, 11, 27224, 11, 321, 30246, 303, 279, 1534, 4087, 13, 248046, 198, 248045, 846, 198, 14556, 248046, 198, 248045, 74455,
     //     " "198, 248068, 198");
-    context_buffer[0]    = '\0';
-    TOKENS prompt_tokens = hBatch->curTokens(BATCH_INPUT::F_PROMPT_LEN);
-    for (auto token : prompt_tokens) {
-        snprintf(context_buffer + strlen(context_buffer), KOIFISH_CHAT_LIMIT64, "%d,", token);
-    }
-    int nChar = strlen(context_buffer);
-    assert(nChar <= KOIFISH_CHAT_LIMIT64);
-    // fish_0->Evaluate(prompt_tokens);
+    TOKENS prompt_tokens = hBatch_->curTokens(BATCH_INPUT::F_PROMPT_LEN);
+    // context_buffer[0]    = '\0';
+    // for (auto token : prompt_tokens) {
+    //     snprintf(context_buffer + strlen(context_buffer), KOIFISH_CHAT_LIMIT64, "%d,", token);
+    // }
+    // int nChar = strlen(context_buffer);
+    // assert(nChar <= KOIFISH_CHAT_LIMIT64);
+    fish_0->ForwardOnRLS(0, 0);
 
     string cur_answer = tokenizer->Decode(answers);
-    /*for (int stp = 0; stp < samp_params.most_hua; stp++) {
-        SampFromLogits(stp);
-    }
-    assert(arrQu.size() == 1);
-    auto& qu = arrQu[0];
-    avgConfi += qu.confi;
-    hBatch->SetToken(qu.posOfTarget, 0, 0, 0, qu.token);
 
-    return qu.token;*/
     return answers[0];
 }
 
 // Blocks until the answer ends. on_token runs for each token id. Returns the DONE line.
 // One call at a time. on_token must not throw.
 std::string Strata_PIPE::generate(const std::vector<int>& prompt, int max_new, TOKENS& answer, int flag) {
+    if(!isRun()){
+        _ERROR("[strata] the engine is not started or empty!\n");
+        return "";
+    }
     std::string cmd = "GEN " + std::to_string(max_new) + " ";
     for (size_t i = 0; i < prompt.size(); ++i) cmd += (i ? "," : "") + std::to_string(prompt[i]);
     send(cmd);
@@ -194,17 +170,17 @@ std::string Strata_PIPE::generate(const std::vector<int>& prompt, int max_new, T
             throw std::runtime_error(line);
         // PP, RESUME and other lines: progress and notes
     }
-    throw std::runtime_error("the engine stopped during the request");
+    _ERROR("[strata] the engine stopped during the request!\n");
 }
 
 int QWen38_strata::ForwardOnRLS(int iter, int flag) {
     try {
-        auto hBatch             = curBatch(0x0);
+        hBATCH hBatch           = curBatch(0x0);
         hTokenizer tokenizer    = GetTokenizer();
         TOKENS prompt_tokens    = hBatch->curTokens(BATCH_INPUT::F_PROMPT_LEN), tAnswer;
         std::vector<int> prompt = std::vector<int>(prompt_tokens.begin(), prompt_tokens.end());  // replace with your tokenizer's output
         const std::string done  = strata_.generate(prompt, 256, tAnswer);
-        gopt_->cur_answer        = tokenizer->Decode(tAnswer);
+        gopt_->cur_answer       = tokenizer->Decode(tAnswer);
         // dprintf(strata_.app_fd(), "%s\n", done.c_str());
     } catch (const std::exception& e) {
         std::fprintf(stderr, "%s\n", e.what());
@@ -213,9 +189,34 @@ int QWen38_strata::ForwardOnRLS(int iter, int flag) {
     return 0x0;
 }
 
+int QWen38_strata::Chat(int iter, int flag) {
+    int seq_len = curChatLen(), user_turn = 1, next, token, nRound = 0;  // pos = 0,
+    hTokenizer tokenizer = GetTokenizer();
+    double start_time = 0, eval = 0;
+    string rendered_prompt;
+    hChater gopt = GetGenerator();
+    gopt->InitRandomState();
+    curTokenSet        = gopt->tsChat_;
+    Head4Token* header = GetNeuron<Head4Token>("Head4Token", 0);
+    // g_dump_level          = -1;
+
+    gopt->OnPrompt(iter, nullptr);
+    start_time = GST_ms();
+    SUM::tX1 = 0.0, SUM::tQKV_forw = 0.0, SUM::tFFN = 0.0, SUM::tPreLogits = 0.0;
+    // token = gopt->Sample(nullptr);
+    strata_.Start({});
+    ForwardOnRLS(0, 0);
+    string cur_answer = gopt_->cur_answer;
+
+    double tSample = (double)(GST_ms() - start_time) / 1000.0;
+    gopt->DisplayAnswer(gopt->cur_answer, 0x0);
+    gopt->AfterSample(iter, tSample);
+
+    return 0x0;
+}
 int QWen38_strata::ChatOnCoral(hDataToken coral, int flag) {
     assert(coral != nullptr);
-    strata_.Start({});
+
     // InitProbers("prelogits", -1);
     // assert(arrPicker.size() == 1);
     int nEvalTokens = 0, seq_len = curChatLen(LIMIT), next, token, logits0 = 0, logits1 = 1;
@@ -225,15 +226,13 @@ int QWen38_strata::ChatOnCoral(hDataToken coral, int flag) {
     hSampNanny hNany     = coral->loader;
     hTokenizer tokenizer = GetTokenizer();
     assert(isAtPhase({P_EVAL_CHAT}));
-    hBATCH hBatch = hNany->GetCurBatch();
-    gopt_->hBatch  = hBatch;
+    hBATCH hBatch  = hNany->GetCurBatch();
+    gopt_->hBatch_ = hBatch;
+
+    strata_.Start({});
 
     bool isOnly1Token = true;   // DEBUG.cmd_p1;  // true of false
     bool isDump       = false;  // iBatch % DEBUG.dump_Eval_each == 0;
-    // hBatch->onlyLogits = true;
-    // header->dump_flag  = -1;  // only for debug
-    // DEBUG.T_generate_most_layer = 1;
-    // g_dump_level          = -1;
     SUM::tX1 = 0.0, SUM::tQKV_forw = 0.0, SUM::tFFN = 0.0, SUM::tPreLogits = 0.0;
     double tic = GST_ms(), tps, tRemain = 0.0, tpi = 0, relax = 0.9, dt, tCur, tLast;
     int nB = 0, step = hNany->StepOfEvaluate(), nMost = CEIL_DIV(hNany->num_batches, step);
@@ -245,7 +244,7 @@ int QWen38_strata::ChatOnCoral(hDataToken coral, int flag) {
         hBatch->tok_pos = 0;
         if (hNany->CollateBatch(min(iBatch * step, hNany->num_batches), this) == 0)
             continue;
-        gopt_->curSamps = hBatch->curSamps;
+        gopt_->curSamps   = hBatch->curSamps;
         double start_time = GST_ms(), eval = 0;
         gopt_->cur_answer = "";  //"\n[" + std::to_string(iBatch) + "] ";
         ForwardOnRLS(iBatch, 0x0);
@@ -275,7 +274,11 @@ int QWen38_strata::ChatOnCoral(hDataToken coral, int flag) {
     return 0x0;
 }
 
+#ifdef _USE_STRATA_
 int strta_cli(std::vector<int64_t>& produced, int argc, char** argv);
+#else
+int strta_cli(std::vector<int64_t>& produced, int argc, char** argv) { return 0x0; }
+#endif
 
 Strata_PIPE::Strata_PIPE() : Engine_PIPE(0x0) {}
 
@@ -322,9 +325,12 @@ bool Strata_PIPE::Start(std::vector<std::string> ex_args, int flag) {
     });
 
     std::string line;
-    while (read_line(line))
-        if (line.rfind("READY", 0) == 0)
+    while (read_line(line)) {
+        if (line.rfind("READY", 0) == 0) {
+            isStart_ = true;
             return true;
+        }
+    }
     shutdown();
     throw std::runtime_error("the engine stopped before READY (see stderr)");
     return false;

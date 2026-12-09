@@ -193,7 +193,7 @@ bool CLI_params::OnCmdLine(CmdLineParser* parser, int flag) {
                 return false;
             }
 #ifdef _nlohmann_json_
-#endif            
+#endif
             if (jConfig.contains("datasets")) {
                 jConfig.erase("datasets");
             }
@@ -202,6 +202,9 @@ bool CLI_params::OnCmdLine(CmdLineParser* parser, int flag) {
             }
             if (jConfig.contains("sft")) {  // this would cause many confliction!
                 jConfig.erase("sft");
+            }
+            if (jConfig.contains("generate")) {  // this would cause many confliction!
+                jConfig.erase("generate");
             }
 
             // model.sTokenBinPath  = "./assets/tokenizer_151936.bin";  // Deprecated
@@ -232,7 +235,7 @@ bool CLI_params::OnCmdLine(CmdLineParser* parser, int flag) {
     if (!J_isEmpty(jCoral)) {
         jConfig["datasets"] = jCoral;
     }
-    jDump("./log/_koifish_jApp_1.json", jConfig);    
+    jDump("./log/_koifish_jApp_1.json", jConfig);
     chat_sampler->jinja_.InitPromptTemplate(chat_sampler->enable_thinking, this);
     // Dump(0x100);
 

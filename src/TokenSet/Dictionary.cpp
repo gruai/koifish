@@ -1193,9 +1193,9 @@ bool JINJA::InitPromptTemplate(bool enable_thinking, CLI_params* hConfig, int fl
         // system_prompt_template = "<|im_start|>system\n%s<|im_end|>\n<|im_start|>user\n%s<|im_end|>\n<|im_start|>assistant\n";
     } else {  // load the standard versions of the templates
         prompt_template_ = "<|im_start|>user\n%s<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n";
-        string sX =
-            "You are a strict yes/no classifier. Answer ONLY with the single word 'yes' or 'no'. Do not explain, do not add punctuation, do not add any other "
-            "text.";
+        // string sX =
+        //     "You are a strict yes/no classifier. Answer ONLY with the single word 'yes' or 'no'. Do not explain, do not add punctuation, do not add any other "
+        //     "text.";
         system_prompt_template_ += prompt_template_;
         // system_prompt_template = "<|im_start|>system\n%s<|im_end|>\n<|im_start|>user\n%s<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n";
     }
@@ -1221,6 +1221,7 @@ preference for the literal word "Context." The benefit comes from clearer instru
  */
 
 bool CHAT_SAMPLER::Init(CLI_params* hConfig, const JSON& jConfig, int flag) {
+    // dry.leastDup = dry.maxDup;   //only for debug
     if (jConfig.find("generate") == jConfig.end())
         return false;
 
@@ -1259,6 +1260,7 @@ bool CHAT_SAMPLER::Init(CLI_params* hConfig, const JSON& jConfig, int flag) {
     if (nSeqLimit <= 0)
         nSeqLimit = KOIFISH_LITE_CHAT_LIMIT;
 
+    
     return true;
 }
 
@@ -1294,7 +1296,11 @@ bool CHAT_SAMPLER::OnArch(MODEL_ARCH arch, int flag) {
     return true;
 }
 
-void CHAT_SAMPLER::Dump(int typ, int flag) const { _INFO("[Chat] topK=%d topP=%g T=%g\n", top_k, top_p, temperature_); }
+void CHAT_SAMPLER::Dump(int typ, int flag) const {
+    _INFO("[Chat] topK=%d topP=%g T=%g\n", top_k, top_p, temperature_);
+    
+    _INFO("[Dup] len=[%d-%d] penalty=%g*%g^\n", dry.leastDup, dry.maxDup, dry.multiplier, dry.base);
+}
 
 GTokenizer_STRATA::GTokenizer_STRATA(Fish* dolphin, int flag) : HF_Tokenizer(dolphin, flag) {
     name = "TOKENIZER_STRATA";

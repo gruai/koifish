@@ -15,7 +15,7 @@
 class Strata_PIPE : public Engine_PIPE {
    protected:
     std::vector<int64_t> produced_;
-
+    
    public:
     Strata_PIPE();
     bool Start(std::vector<std::string> args, int flag = 0x0) override;
@@ -38,6 +38,7 @@ class QWen38_strata : public QWen {
     virtual ~QWen38_strata();
 
     void InitModel(int flag = 0x0) override;
+    // call strata_ & decode results to gopt_->cur_answer
     int ForwardOnRLS(int iter, int flag) override;
     // float Evaluate(std::vector<hDataToken>, DL_BATCH_UPATE tpBatch, int flag = 0x0) override;
     int Chat(int iter, int flag) override;

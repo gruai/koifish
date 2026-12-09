@@ -6,6 +6,8 @@
  *  \author Yingshi Chen
  */
 #pragma once
+#include <unistd.h>
+#include <future>
 #include <thread>
 
 #include "../g_def_x.hpp"
@@ -48,9 +50,16 @@ class Engine_PIPE {
     }
     void shutdown();
 
+    virtual bool isRun() {        
+        return isStart_;
+    }
+
     std::vector<std::string> args_;
     int saved_in_ = -1, saved_out_ = -1, to_engine_ = -1;
     FILE* from_engine_ = nullptr;
+    bool isStart_      = false;
     std::thread engine_thread_;
+    std::promise<void> engine_done_promise_;
+    std::future<void> engine_done_future_ = engine_done_promise_.get_future();
     std::mutex write_mutex_;
 };

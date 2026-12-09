@@ -16,6 +16,7 @@
 #pragma once
 
 #include "../CLI_params.hpp"
+// only use METHOD tpZhuomo = METHOD::TEMPERATURE;
 #include "../Infer/Infer.hpp"
 #include "../Utils/GST_rander.hpp"
 #include "../g_def_x.hpp"

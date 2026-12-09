@@ -140,7 +140,7 @@ class BubbleApp : public GST_MVC_APP {
         hDataToken coral = nullptr;
         if (fish->isAtPhase({P_EVAL_CHAT})) {
             assert(!fish->tsEval.empty());
-            // assert(some_prompts.empty());
+            
             coral = fish->tsEval[0];
             fish->ChatOnCoral(coral);
         } else

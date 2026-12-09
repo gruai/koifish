@@ -27,6 +27,7 @@
 using namespace std;
 
 using CSTRING = const std::string;
+using IntFloat = std::pair<int, float>;
 
 #ifdef WIN32
 #define G_INT_64 __int64

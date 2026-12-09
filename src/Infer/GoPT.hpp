@@ -24,17 +24,20 @@ using namespace std;
 class Fish;
 class FeatPicker;
 
+/**
+    非我无所取(qu), 为善无近名, 为恶无近刑, 缘督以为经
+ */
 class LogitsInfo : PROBER {
    public:
     bool isHeaviside = false;
     int ver_         = 0;
     int posInBatch = 0, posOfTarget = 0;
     bool isCPU = true;
-    float repetition_penalty;      // Need fewer loops
-    float presence_penalty = 0.f;  // Need more topic variety.  Qwen recommending presence_penalty=1.5
-    float frequency_penalty;       // Need less word reuse
+    float repetition_penalty;  // Need fewer loops
+    // float presence_penalty = 0.f;  // Need more topic variety.  Qwen recommending =1.5
+    float frequency_penalty;  // Need less word reuse
 
-    float* logits                  = nullptr;
+    float *logits = nullptr, *tmpF = nullptr;
     floatX* src                    = nullptr;  //      cls->preLogits->host_data
     shared_ptr<GTensor> hClsLogits = nullptr;
     // float T_coin                   = 0.0f;
@@ -43,27 +46,29 @@ class LogitsInfo : PROBER {
 
     LogitsInfo(CSTRING& nam_, CSTRING& sN, int n0, FEAT_TYPE tpF, int flag);
     LogitsInfo(int id, const Fish* hG_, hGTensor hClsLogits_, float T_x_, int flag = 0x0);
-    // virtual void Swap(int i, int j) { std::swap(logits[i], logits[j]), std::swap(index[i], index[j]); }
-    // virtual bool Init(int n_vocab, hGTensor hClsLogits_, int flag = 0x0);
-    // BF16->float
-    virtual void UpdateProbability(const CHAT_SAMPLER& samp_params, int flag = 0x0);
+    void Clear() override;
+
+    // 
+    virtual void UpdateLogits(const CHAT_SAMPLER& samp_params, int flag = 0x0);
 
     bool isLarge(int i, int k, int flag = 0x0) override {
         assert(i >= 0 && i < dim);
         assert(k >= 0 && k < dim);
-        float a = T2Float(src + i);
-        float b = T2Float(src + k);
-        return a > b;
+        // float a = T2Float(src + i);
+        // float b = T2Float(src + k);
+        // return a > b;
+        return logits[i] > logits[k];
     }
-    float ValueAt(int k) override {
+    float ValueAt(int k) override {  // BF16->float
         assert(k >= 0 && k < dim);
         float a = T2Float(src + k);
+        assert(isValidF(a));
         return a;
     }
 
     virtual void TopK(int k, int flag = 0x0);
     virtual float TopP(float top_p, int k, int flag = 0x0);
-    virtual int Qu_FlipCoin(hTokenizer tokenizer, GRander& rander, int flag = 0x0);
+    virtual int Qu_RouletteWheel(hTokenizer tokenizer, GRander& rander, int flag = 0x0);
 
     void Dump(int type, int flag = 0x0) const override;
 
@@ -95,24 +100,23 @@ class GeneratOnPrompt {
     // GeneratOnPrompt& operator=(const GeneratOnPrompt&);
 
    protected:
-    CLI_params config;
-    CHAT_SAMPLER samp_params;
-    hBATCH hBatch     = nullptr;  // for chat(1 batch with prompt & mask/pad tokens)
-    hDataToken tsChat = nullptr;
+    CLI_params config_;
+    CHAT_SAMPLER samp_params_;
+    hBATCH hBatch_     = nullptr;  // for chat(1 batch with prompt & mask/pad tokens)
+    hDataToken tsChat_ = nullptr;
 
     std::vector<std::string> some_prompts, some_answers;
 
-    hGTensor hClsLogits = nullptr;
-    hHuaPLAN planner    = nullptr;  // planner to decide which masked tokens to reveal at each sample step
+    hGTensor hClsLogits_ = nullptr;
+    hHuaPLAN planner_    = nullptr;  // planner to decide which masked tokens to reveal at each sample step
     // LogitsInfo cpuLogits;
     std::vector<hLogitsInfo> originLogits, maskLogits;
     std::vector<hLogitsInfo> candLogit;  // candidate of SampFromLogits
     // LogitsInfo_GPU<floatLogits> gpuLogits;   // [todo]
 
     float delta_max_ = 0, delta_a_ = 0, avgConfi_ = 0., tSample_, tPrefill_;
-    // 0.1 – 0.5Mild reduction in repetition; >1.5 Risk of language mixing and degraded quality
-    float presence_penalty = 0.0;
-    bool display           = true;
+
+    bool display = true;
 
     MODEL_ARCH _arch = MODEL_ARCH::_X_;
 
@@ -121,8 +125,10 @@ class GeneratOnPrompt {
     // int n_predict = 32, n_batch = 2048, n_keep;
     bool is_antiprompt = false;
 
-    // int n_ctx = -1, n_ctx_train = -1;
-    int nCanTopK = -1, generated_tokens = 0, nMatch = 0;
+    int generated_tokens_ = 0;  // for diffusion/mtp, generated position is not in sequence
+    std::vector<TOKEN_ID> history_;
+
+    int nCanTopK_ = -1, nMatch_ = 0;
 
     std::vector<hSAMP> curSamps;
     std::string fResult, sResult, cur_answer;  // path of file to save result
@@ -151,6 +157,8 @@ class GeneratOnPrompt {
     virtual bool Inference(hSAMP samp, int& nPast, int flag = 0x0);
     // virtual void TopK(int idx = -1, int flag = 0x0);
     virtual void SampFromLogits(int step, int flag = 0x0);
+    virtual bool RepeatPenalty(hLogitsInfo hLogit, int flag = 0x0);
+    virtual bool isCancelHere(int flag = 0x0) { return false; }
 
    public:
     GeneratOnPrompt() {}
@@ -189,7 +197,7 @@ class GeneratOnPrompt {
     virtual void DisplayAnswer(const std::string& answer, int flag);
 
     virtual void AfterSample(int iter, double elapsed_s, bool isLast = true, int flag = 0x0);
-    
+
     virtual void Dump(int type, int flag = 0x0);
     friend class Fish;
     friend class Maisui;

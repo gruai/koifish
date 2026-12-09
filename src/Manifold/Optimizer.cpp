@@ -2,8 +2,8 @@
  *  SPDX-FileCopyrightText: Yingshi Chen <gsp.cys@gmail.com>
  *  SPDX-License-Identifier: MIT
  *
- *  1. Spike analysis
- *      Some cause:   1).Large lr  2) ROPE
+ *  todo
+ *       1. Spike analysis      Some cause:   1).Large lr  2) ROPE
  *
  *  \brief Optimizer
  *  \author Yingshi Chen

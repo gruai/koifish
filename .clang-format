@@ -1,0 +1,14 @@
+# make the code more compact
+
+BasedOnStyle: Google  #Google
+IndentWidth: 4
+TabWidth: 4
+ColumnLimit: 160
+AlignConsecutiveAssignments: true
+AlignTrailingComments: true
+BreakBeforeBraces: Custom  # Allman 
+AllowShortIfStatementsOnASingleLine: false
+AllowAllParametersOfDeclarationOnNextLine: true
+CompactNamespaces: true
+MaxEmptyLinesToKeep: 1
+SpacesInParentheses: false

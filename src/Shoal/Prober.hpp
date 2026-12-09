@@ -31,6 +31,7 @@ enum SORT_BY {
 };
 
 struct TOPK_heap {
+   public:
     int tid = -1;  // thread id, each thread for one tensor
     int dim = -1;
 
@@ -38,8 +39,11 @@ struct TOPK_heap {
     float lastLogit = 0.f;  // k-th largest value (smallest in heap)
     virtual bool isLarge(int i, int k, int flag = 0x0) { return false; }
     std::priority_queue<int> heap;
-    std::vector<int> _picks;
-
+    std::vector<IntFloat> _picks;
+    virtual void Clear() {
+        _picks.clear();
+        heap = std::priority_queue<int>{};
+    }
     virtual int SelectBy(int nPick, SORT_BY sort = SORT_BY::NO_SORT, int flag = 0x0);
     virtual float ValueAt(int k) {
         assert(0);
@@ -49,7 +53,7 @@ struct TOPK_heap {
 
 //
 class PROBER : public std::enable_shared_from_this<PROBER>, public TOPK_heap {
-    std::shared_ptr<Fish> hFish;
+    std::shared_ptr<Fish> hFish_;
 
    public:
     typedef enum {
